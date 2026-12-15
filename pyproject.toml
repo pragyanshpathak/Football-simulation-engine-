@@ -30,7 +30,7 @@ py-modules = [
     "tui_app",
     "stage1_manager_patch",
 ]
-packages = ["tui"]
+packages = ["tui", "auction"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
