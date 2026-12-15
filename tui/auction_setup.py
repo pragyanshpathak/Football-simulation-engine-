@@ -35,15 +35,18 @@ def _manager_row(index: int) -> Horizontal:
     personality = "tactical" if index == 0 else ["aggressive", "bargain_hunter", "youth_specialist",
                                                  "tactical", "opportunist"][(index - 1) % 5]
     return Horizontal(
-        Input(DEFAULT_NAMES[index], placeholder="Manager name", id=f"au-name-{n}"),
-        Input(DEFAULT_CLUBS[index], placeholder="Club name", id=f"au-club-{n}"),
+        Input(DEFAULT_NAMES[index], placeholder="Manager name", id=f"au-name-{n}",
+              classes="au-in-name"),
+        Input(DEFAULT_CLUBS[index], placeholder="Club name", id=f"au-club-{n}",
+              classes="au-in-club"),
         Select([(c, c) for c in COLOURS], value=COLOURS[index % len(COLOURS)],
-               id=f"au-colour-{n}", allow_blank=False),
+               id=f"au-colour-{n}", allow_blank=False, classes="au-sel-colour"),
         Select([("Human", "human"), ("AI Manager", "ai")], value=kind,
-               id=f"au-kind-{n}", allow_blank=False),
+               id=f"au-kind-{n}", allow_blank=False, classes="au-sel-kind"),
         Select(PERSONALITY_OPTIONS, value=personality, id=f"au-personality-{n}",
-               allow_blank=False),
-        Select(DIFFICULTY_OPTIONS, value="1.0", id=f"au-difficulty-{n}", allow_blank=False),
+               allow_blank=False, classes="au-sel-personality"),
+        Select(DIFFICULTY_OPTIONS, value="1.0", id=f"au-difficulty-{n}", allow_blank=False,
+               classes="au-sel-difficulty"),
         id=f"au-row-{n}",
         classes="au-manager-row",
     )
@@ -66,22 +69,22 @@ class AuctionSetupScreen(Screen):
                     value=FORMAT_FREE, id="au-format", allow_blank=False)
                 with Horizontal(classes="toolbar"):
                     yield Label("Budget per manager (€M):")
-                    yield Input("250", id="au-budget")
+                    yield Input("250", id="au-budget", classes="au-setting-input")
                     yield Label("Squad size:")
-                    yield Input("18", id="au-squad-size")
+                    yield Input("18", id="au-squad-size", classes="au-setting-input-sm")
                     yield Label("Closing wait (seconds):")
-                    yield Input("60", id="au-closing-wait")
+                    yield Input("60", id="au-closing-wait", classes="au-setting-input-sm")
                     yield Label("Minimum OVR shown:")
-                    yield Input("80", id="au-min-rating")
+                    yield Input("80", id="au-min-rating", classes="au-setting-input-sm")
                 with Horizontal(classes="toolbar"):
                     yield Label("Minimum GK:")
-                    yield Input("2", id="au-min-gk")
+                    yield Input("2", id="au-min-gk", classes="au-setting-input-sm")
                     yield Label("DEF:")
-                    yield Input("6", id="au-min-def")
+                    yield Input("6", id="au-min-def", classes="au-setting-input-sm")
                     yield Label("MID:")
-                    yield Input("6", id="au-min-mid")
+                    yield Input("6", id="au-min-mid", classes="au-setting-input-sm")
                     yield Label("FWD:")
-                    yield Input("4", id="au-min-fwd")
+                    yield Input("4", id="au-min-fwd", classes="au-setting-input-sm")
                 yield Label("Managers (2–8):")
                 yield Select([(str(i), str(i)) for i in range(2, 9)], value="4",
                              id="au-count", allow_blank=False)

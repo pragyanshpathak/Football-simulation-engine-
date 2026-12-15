@@ -269,6 +269,16 @@ Input, Select {
     margin-bottom: 0;
 }
 
+/* Fixed widths so inputs/selects cannot push each other off-screen. */
+.au-in-name { width: 16; }
+.au-in-club { width: 20; }
+.au-sel-colour { width: 13; }
+.au-sel-kind { width: 16; }
+.au-sel-personality { width: 24; }
+.au-sel-difficulty { width: 14; }
+.au-setting-input { width: 14; }
+.au-setting-input-sm { width: 9; }
+
 /* Squad Pitch View */
 #sq-pitch-view, #ap-pitch {
     width: 86;
