@@ -3,7 +3,7 @@ import tempfile
 import unittest
 
 from textual.command import CommandPalette
-from textual.widgets import Button, DataTable, Input, Static
+from textual.widgets import Button, DataTable, Input, Select, Static
 
 from tui.app import FootballApp
 from tui.manager_career import (
@@ -131,6 +131,38 @@ class TextualPilotTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(results, "negotiation never completed")
             self.assertTrue(results[0].get("success"))
             self.assertGreater(results[0]["fee"], 0)
+
+    async def test_top_scorers_tab_after_season_sim(self):
+        app = FootballApp()
+        async with app.run_test(size=(140, 50)) as pilot:
+            await pilot.pause()
+            await pilot.click("#menu-manager")
+            await pilot.pause()
+            await pilot.click("#mm-start-btn")
+            await pilot.pause()
+            self.assertIsInstance(app.screen, ManagerDashboardScreen)
+            dash = app.screen
+            dash.query_one("#btn-sim-season", Button).press()
+            for _ in range(120):
+                await pilot.pause()
+                if isinstance(app.screen, SeasonSummaryModal):
+                    break
+            self.assertIsInstance(app.screen, SeasonSummaryModal)
+            app.screen.query_one("#ss-close", Button).press()
+            await pilot.pause()
+            self.assertIsInstance(app.screen, ManagerDashboardScreen)
+
+            dash.query_one("#md-tabs").active = "tab-scorers"
+            await pilot.pause()
+            await pilot.pause()
+            league_table = dash.query_one("#ts-league-table", DataTable)
+            club_table = dash.query_one("#ts-club-table", DataTable)
+            self.assertGreater(league_table.row_count, 0)
+            self.assertGreater(club_table.row_count, 0)
+
+            dash.query_one("#ts-comp-select", Select).value = "Premier League"
+            await pilot.pause()
+            self.assertGreater(league_table.row_count, 0)
 
     async def test_player_career_flow(self):
         app = FootballApp()

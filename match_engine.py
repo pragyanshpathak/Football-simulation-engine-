@@ -363,7 +363,16 @@ def pick_scorers(players, goals: int, rng=None) -> list[dict]:
         weights = [(float(_get(p, "rating", 70)) ** 2) * _SHOOTER_FACTOR.get(_get(p, "position", "CM"), 0.6)
                    for p in xi]
         scorer = r.choices(xi, weights=weights, k=1)[0]
-        scored.append({"name": _get(scorer, "name", "Unknown"), "minute": r.randint(1, 90)})
+        assist_name = None
+        if r.random() < 0.75:
+            others = [p for p in xi if _get(p, "name") != _get(scorer, "name")
+                      and _get(p, "position") in ("CAM", "CM", "CDM", "LM", "RM", "LW", "RW", "ST", "CF")]
+            if others:
+                assist_name = _get(r.choices(
+                    others, weights=[float(_get(p, "rating", 70)) ** 1.5 for p in others], k=1)[0],
+                    "name", "Unknown")
+        scored.append({"name": _get(scorer, "name", "Unknown"), "minute": r.randint(1, 90),
+                       "assist_name": assist_name})
     return sorted(scored, key=lambda s: s["minute"])
 
 

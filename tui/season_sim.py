@@ -124,8 +124,9 @@ def simulate_full_season(career_data: dict[str, Any], progress: Callable[[str], 
     ai_transfers = mm.simulate_ai_transfers(league, managed, quiet=True)
     growth_lines += [f"Transfer market: {len(ai_transfers)} AI club moves completed"]
 
-    # Start the next season.
-    new_state = mm._career_new_state(league, managed, state["season_year"] + 1)
+    # Start the next season (archiving this season's fixtures for summaries).
+    new_state = mm._archive_finished_season(
+        state, mm._career_new_state(league, managed, state["season_year"] + 1))
     career_data["career_state"] = new_state
     new_ordered = sorted(new_state["table"].items(), key=lambda kv: (-kv[1]["Pts"], -(kv[1]["GF"] - kv[1]["GA"]), -kv[1]["GF"]))
     new_pos = next((pos for pos, (club, _) in enumerate(new_ordered, 1) if club == managed), len(new_ordered))

@@ -1024,6 +1024,29 @@ class ManagerDashboardScreen(Screen):
                     )
                 yield DataTable(id="standings-table")
 
+            with TabPane("Top Scorers", id="tab-scorers"):
+                with Horizontal(classes="toolbar"):
+                    yield Label("Competition:")
+                    yield Select(
+                        [
+                            ("All Competitions", "all"),
+                            (self.league, self.league),
+                            ("Domestic Cup", "Domestic Cup"),
+                            ("UEFA Champions League", "UEFA Champions League"),
+                        ],
+                        value="all",
+                        id="ts-comp-select",
+                        allow_blank=False,
+                    )
+                yield Static("", id="ts-note", classes="auction-info")
+                with Horizontal(classes="row"):
+                    with Vertical(classes="panel col"):
+                        yield Label("League-Wide Top Scorers / Assisters", classes="panel-title")
+                        yield DataTable(id="ts-league-table")
+                    with Vertical(classes="panel col"):
+                        yield Label(f"My Club — {self.managed_team}", classes="panel-title")
+                        yield DataTable(id="ts-club-table")
+
             with TabPane("Squad Hub", id="tab-squad"):
                 with Horizontal(classes="toolbar"):
                     yield Select(
@@ -1146,6 +1169,7 @@ class ManagerDashboardScreen(Screen):
         self._refresh_header()
         self._refresh_calendar()
         self._refresh_standings()
+        self._refresh_top_scorers()
         self._refresh_squad()
         self._refresh_transfers()
         self._refresh_youth_and_scouts()
@@ -1239,6 +1263,32 @@ class ManagerDashboardScreen(Screen):
             for f in sorted(fixtures, key=lambda x: (x["date"], str(x.get("round", "")))):
                 score = f"{f['home_goals']} - {f['away_goals']}" if f["status"] == "played" else "vs"
                 table.add_row(f["date"], str(f.get("round", "-")), f["home"], score, f["away"], f["status"].upper())
+
+    def _refresh_top_scorers(self) -> None:
+        comp_value = str(self.query_one("#ts-comp-select", Select).value or "all")
+        competition = None if comp_value == "all" else comp_value
+        has_played = any(f.get("status") == "played" for f in self.state.get("fixtures", []))
+        note = self.query_one("#ts-note", Static)
+        if has_played:
+            note.update("")
+        elif self.state.get("previous_season_fixtures"):
+            note.update(f"Showing last season ({self.state.get('previous_season_label', '?')}) "
+                        f"— no matches played yet this season.")
+        else:
+            note.update("No matches played yet this season.")
+
+        league_table = self.query_one("#ts-league-table", DataTable)
+        league_table.clear(columns=True)
+        league_table.add_columns("Player", "Team", "G", "A")
+        for row in mm.career_top_scorers(self.state, competition=competition, limit=25):
+            league_table.add_row(row["player"], row["team"], str(row["goals"]), str(row["assists"]))
+
+        club_table = self.query_one("#ts-club-table", DataTable)
+        club_table.clear(columns=True)
+        club_table.add_columns("Player", "G", "A")
+        for row in mm.career_top_scorers(self.state, managed_only=True,
+                                         competition=competition, limit=25):
+            club_table.add_row(row["player"], str(row["goals"]), str(row["assists"]))
 
     def _refresh_squad(self) -> None:
         squad = self.squad
@@ -1543,6 +1593,7 @@ class ManagerDashboardScreen(Screen):
         self._refresh_header()
         self._refresh_calendar()
         self._refresh_standings()
+        self._refresh_top_scorers()
         self._refresh_squad()
         self._check_season_end()
         if pending_events:
@@ -1669,6 +1720,7 @@ class ManagerDashboardScreen(Screen):
         self._refresh_header()
         self._refresh_calendar()
         self._refresh_standings()
+        self._refresh_top_scorers()
         self._refresh_squad()
         self._check_season_end()
 
@@ -1709,6 +1761,8 @@ class ManagerDashboardScreen(Screen):
         sid = event.select.id
         if sid == "standings-comp-select":
             self._refresh_standings()
+        elif sid == "ts-comp-select":
+            self._refresh_top_scorers()
         elif sid == "sq-formation-select":
             self.formation = str(event.value)
             mm.initialize_formation(self.squad, self.formation, user_control=False)

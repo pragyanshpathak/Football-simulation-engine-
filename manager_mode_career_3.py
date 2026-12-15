@@ -2533,6 +2533,16 @@ def simulate_detailed_match(home, away, is_final=False, choice_callback=None,
         on_event=_emit,
     )
 
+    # Stash scorer records for _career_sim_fixture so fixtures/history
+    # carry who scored (top-scorer tables aggregate from there).
+    _goal_events = [e for e in result.events if e.kind == "goal"]
+    globals()["_last_detailed_scorers"] = [
+        {"team": home if side == "home" else away, "player": scorer["name"],
+         "minute": event.minute,
+         "assist": assister["name"] if assister else None}
+        for (side, scorer, assister), event in zip(result.scorer_records, _goal_events)
+    ]
+
     # Post-match updates on the original player dicts (copies carried _source).
     for _side, scorer, assister in result.scorer_records:
         for player, is_scorer in ((scorer, True), (assister, False)):
@@ -2928,12 +2938,33 @@ def _career_update_table(state, fixture):
         h["form"] = h["form"][-5:]; a["form"] = a["form"][-5:]
 
 
+def _attribute_fixture_scorers(fixture, hg, ag):
+    """Sample scorers/assists for a quick-simmed fixture (detailed matches
+    record their real scorers via the adapter stash instead)."""
+    from match_engine import find_squad, pick_scorers
+
+    scorers = []
+    for team, goals in ((fixture["home"], hg), (fixture["away"], ag)):
+        if not goals:
+            continue
+        try:
+            squad = find_squad(real_squads, team)
+        except Exception:
+            continue
+        for picked in pick_scorers(squad, goals):
+            scorers.append({"team": team, "player": picked["name"],
+                            "minute": picked["minute"], "assist": picked.get("assist_name")})
+    return scorers
+
+
 def _career_sim_fixture(state, fixture, detailed=False):
     if fixture.get("status") == "played":
         return
     home, away = fixture["home"], fixture["away"]
+    detailed_scorers = None
     if detailed and state["managed_team"] in (home, away):
         hg, ag = simulate_detailed_match(home, away, managed_team=state["managed_team"])
+        detailed_scorers = globals().pop("_last_detailed_scorers", None)
     else:
         # Quick scorelines now come from the new engine's calibrated
         # Poisson xG model (same XI line ratings as detailed matches),
@@ -2957,15 +2988,53 @@ def _career_sim_fixture(state, fixture, detailed=False):
     fixture["home_goals"], fixture["away_goals"] = int(hg), int(ag)
     fixture["status"] = "played"
     fixture["played_at"] = state["current_date"]
+    fixture["scorers"] = (detailed_scorers if detailed_scorers is not None
+                          else _attribute_fixture_scorers(fixture, int(hg), int(ag)))
     _career_update_table(state, fixture)
     if fixture["competition"] == "UEFA Champions League":
         _career_advance_ucl(state)
     state["match_history"].append({
         "date": state["current_date"], "competition": fixture["competition"],
-        "home": home, "away": away, "score": f"{hg}-{ag}"
+        "home": home, "away": away, "score": f"{hg}-{ag}",
+        "scorers": fixture["scorers"],
     })
     if fixture["competition"] == "Domestic Cup":
         _career_advance_cup_round(state)
+
+
+def career_top_scorers(state, managed_only=False, competition=None, limit=20):
+    """Aggregate goals/assists from played fixtures' scorer records.
+
+    ``competition=None`` means all competitions; pass a competition name
+    (league name, "Domestic Cup", "UEFA Champions League") to filter.
+    Returns [{player, team, goals, assists}] sorted by goals desc, then
+    assists desc, then name. Fixtures from older saves without scorer
+    records simply contribute nothing. If the current season has no
+    played fixtures yet, falls back to the archived previous season.
+    """
+    agg: dict[tuple, dict] = {}
+
+    def entry(player, team):
+        return agg.setdefault((player, team), {"player": player, "team": team,
+                                               "goals": 0, "assists": 0})
+
+    source = state.get("fixtures", [])
+    if not any(f.get("status") == "played" for f in source):
+        source = state.get("previous_season_fixtures", []) or source
+    for fixture in source:
+        if fixture.get("status") != "played":
+            continue
+        if competition and fixture.get("competition") != competition:
+            continue
+        for s in fixture.get("scorers") or []:
+            team = s.get("team")
+            if managed_only and team != state.get("managed_team"):
+                continue
+            entry(s["player"], team)["goals"] += 1
+            if s.get("assist"):
+                entry(s["assist"], team)["assists"] += 1
+    ranked = sorted(agg.values(), key=lambda r: (-r["goals"], -r["assists"], r["player"]))
+    return ranked[:limit]
 
 
 def _career_advance_cup_round(state):
@@ -3162,6 +3231,14 @@ def _career_advance(state, days):
     print(f"Date: {state['current_date']} ({advanced} day(s) advanced).")
 
 
+def _archive_finished_season(old_state, new_state):
+    """Keep the finished season's fixtures on the new state so summaries
+    (e.g. Top Scorers) can still show last season until new matches are played."""
+    new_state["previous_season_fixtures"] = old_state.get("fixtures", [])
+    new_state["previous_season_label"] = old_state.get("season_label")
+    return new_state
+
+
 def _career_season_rollover(state, managed_team, league):
     from datetime import date
     print(f"\n{Colors.BOLD}{Colors.BRIGHT_GREEN}SEASON COMPLETE — {state['season_label']}{Colors.RESET}")
@@ -3172,7 +3249,7 @@ def _career_season_rollover(state, managed_team, league):
     ai_transfers = simulate_ai_transfers(league, managed_team, quiet=True)
     print(f"{Colors.MAGENTA}📰 Transfer market: {len(ai_transfers)} AI club moves completed.{Colors.RESET}")
     new_year = state["season_year"] + 1
-    new_state = _career_new_state(league, managed_team, new_year)
+    new_state = _archive_finished_season(state, _career_new_state(league, managed_team, new_year))
     print(f"\nNew season generated: {new_state['season_label']}. Fixtures and standings reset.")
     return new_state
 

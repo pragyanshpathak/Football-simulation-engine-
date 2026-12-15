@@ -217,5 +217,108 @@ class SeasonSimTests(unittest.TestCase):
         self.assertEqual(career_data["career_state"]["season_year"], 2027)
 
 
+class TopScorersTests(unittest.TestCase):
+    def _state(self):
+        def fx(comp, home, away, hg, ag, scorers):
+            return {"competition": comp, "home": home, "away": away,
+                    "home_goals": hg, "away_goals": ag, "status": "played",
+                    "scorers": scorers}
+
+        def sc(team, player, assist=None):
+            return {"team": team, "player": player, "minute": 10, "assist": assist}
+
+        return {
+            "managed_team": "Arsenal",
+            "fixtures": [
+                fx("Premier League", "Arsenal", "Chelsea", 2, 1, [
+                    sc("Arsenal", "Saka", "Odegaard"), sc("Arsenal", "Saka"),
+                    sc("Chelsea", "Palmer", "Jackson")]),
+                fx("Premier League", "Liverpool", "Arsenal", 1, 1, [
+                    sc("Liverpool", "Salah"), sc("Arsenal", "Havertz", "Saka")]),
+                fx("Domestic Cup", "Arsenal", "Chelsea", 1, 0, [
+                    sc("Arsenal", "Saka", "Martinelli")]),
+                fx("UEFA Champions League", "Arsenal", "Real Madrid", 3, 0, [
+                    sc("Arsenal", "Havertz"), sc("Arsenal", "Havertz", "Saka"),
+                    sc("Arsenal", "Rice")]),
+            ],
+        }
+
+    def test_aggregation_all_competitions(self):
+        import manager_mode_career_3 as mm
+
+        top = mm.career_top_scorers(self._state())
+        self.assertEqual(top[0]["player"], "Saka")
+        self.assertEqual(top[0]["goals"], 3)
+        saka = next(r for r in top if r["player"] == "Saka")
+        self.assertEqual(saka["assists"], 2)  # assisted Havertz at Liverpool and in the UCL
+
+    def test_aggregation_managed_only_and_competition_filter(self):
+        import manager_mode_career_3 as mm
+
+        state = self._state()
+        club = mm.career_top_scorers(state, managed_only=True)
+        self.assertTrue(all(r["team"] == "Arsenal" for r in club))
+        league = mm.career_top_scorers(state, competition="Premier League")
+        self.assertEqual(league[0]["player"], "Saka")
+        self.assertEqual(league[0]["goals"], 2)
+        ucl = mm.career_top_scorers(state, competition="UEFA Champions League")
+        self.assertEqual(ucl[0]["player"], "Havertz")
+        self.assertEqual(ucl[0]["goals"], 2)
+
+    def test_falls_back_to_previous_season_when_none_played_yet(self):
+        import manager_mode_career_3 as mm
+
+        state = self._state()
+        archived = state.pop("fixtures")
+        for f in archived:
+            f["status"] = "played"
+        state["fixtures"] = [{"competition": "Premier League", "home": "Arsenal",
+                              "away": "Chelsea", "status": "scheduled", "scorers": []}]
+        state["previous_season_fixtures"] = archived
+        state["previous_season_label"] = "2025/2026"
+        top = mm.career_top_scorers(state)
+        self.assertEqual(top[0]["player"], "Saka")
+        self.assertEqual(top[0]["goals"], 3)
+
+    def test_quick_fixture_records_scorers(self):
+        import manager_mode_career_3 as mm
+
+        random.seed(7)
+        fixture = {"competition": "Premier League", "home": "Arsenal", "away": "Chelsea",
+                   "status": "scheduled", "home_goals": None, "away_goals": None,
+                   "round": 1, "knockout": False, "date": "2026-08-15"}
+        state = {"league": "Premier League", "managed_team": "Arsenal",
+                 "current_date": "2026-08-15", "fixtures": [fixture],
+                 "table": {"Arsenal": {"P": 0, "W": 0, "D": 0, "L": 0, "GF": 0, "GA": 0, "Pts": 0, "form": []},
+                           "Chelsea": {"P": 0, "W": 0, "D": 0, "L": 0, "GF": 0, "GA": 0, "Pts": 0, "form": []}},
+                 "match_history": []}
+        mm._career_sim_fixture(state, fixture, detailed=False)
+        total = (fixture["home_goals"] or 0) + (fixture["away_goals"] or 0)
+        self.assertEqual(len(fixture["scorers"]), total)
+        self.assertEqual(state["match_history"][0]["scorers"], fixture["scorers"])
+        top = mm.career_top_scorers(state)
+        self.assertEqual(sum(r["goals"] for r in top), total)
+
+    def test_detailed_fixture_records_real_scorers(self):
+        import manager_mode_career_3 as mm
+
+        fixture = {"competition": "Premier League", "home": "Arsenal", "away": "Chelsea",
+                   "status": "scheduled", "home_goals": None, "away_goals": None,
+                   "round": 1, "knockout": False, "date": "2026-08-15"}
+        state = {"league": "Premier League", "managed_team": "Arsenal",
+                 "current_date": "2026-08-15", "fixtures": [fixture],
+                 "table": {"Arsenal": {"P": 0, "W": 0, "D": 0, "L": 0, "GF": 0, "GA": 0, "Pts": 0, "form": []},
+                           "Chelsea": {"P": 0, "W": 0, "D": 0, "L": 0, "GF": 0, "GA": 0, "Pts": 0, "form": []}},
+                 "match_history": []}
+        with redirect_stdout(io.StringIO()):
+            mm._career_sim_fixture(state, fixture, detailed=True)
+        total = (fixture["home_goals"] or 0) + (fixture["away_goals"] or 0)
+        self.assertEqual(len(fixture["scorers"]), total)
+        arsenal_names = {p["name"] for p in mm.real_squads["Premier League"]["Arsenal"]}
+        for s in fixture["scorers"]:
+            if s["team"] == "Arsenal":
+                self.assertIn(s["player"], arsenal_names)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -481,7 +481,8 @@ def check_and_rollover_season(career_data: dict[str, Any]) -> list[str] | None:
     league = career_data["league"]
     updates = mm.grow_all_clubs(league, managed_team)
     ai_transfers = mm.simulate_ai_transfers(league, managed_team, quiet=True)
-    new_state = mm._career_new_state(league, managed_team, state["season_year"] + 1)
+    new_state = mm._archive_finished_season(
+        state, mm._career_new_state(league, managed_team, state["season_year"] + 1))
     career_data["career_state"] = new_state
     return ([strip_ansi(u) for u in updates]
             + [f"AI transfer market: {len(ai_transfers)} club moves completed"]
