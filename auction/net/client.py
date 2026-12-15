@@ -31,6 +31,12 @@ class AuctionClient:
 
     def connect(self) -> None:
         self.sock = socket.create_connection((self.host, self.port), timeout=self.timeout)
+        # The timeout is only for establishing the connection. Leaving it
+        # on the socket kills the reader thread after `timeout` idle
+        # seconds (socket.timeout in makefile iteration), silently
+        # freezing last_state while sends still work -- blocking reads
+        # are what a long-lived game client needs.
+        self.sock.settimeout(None)
         self._reader = threading.Thread(target=self._read_loop, daemon=True, name="auction-client")
         self._reader.start()
 

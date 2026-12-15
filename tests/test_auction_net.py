@@ -1,4 +1,5 @@
 import tempfile
+import time
 import unittest
 
 from auction.net.client import AuctionClient
@@ -172,6 +173,29 @@ class OnlineAuctionTests(unittest.TestCase):
         kinds = [m["kind"] for m in state["managers"]]
         self.assertEqual(kinds.count("human"), 2)
         self.assertEqual(kinds.count("ai"), 1)
+
+    def test_client_reader_survives_idle_timeout(self):
+        # Regression: with a short connect timeout, the reader thread used
+        # to die after that many idle seconds, freezing last_state while
+        # sends kept working (host screen stuck, Start Lot "did nothing").
+        host = AuctionClient("127.0.0.1", self.port, timeout=1)
+        host.connect()
+        self.clients.append(host)
+        host.send({"type": "hello", "name": "Host", "club_name": "FC H", "colour": "red"})
+        host.send({"type": "create_room", "total_managers": 2, "settings": SMALL_SETTINGS})
+        hw = wait_welcome(host)
+        initial = host.wait_for_state(lambda s: bool(s.get("managers")), timeout=5)
+        self.assertIsNotNone(initial)
+        frozen_version = initial.get("version")
+        time.sleep(1.3)  # idle longer than the connect timeout
+
+        guest = self._client("Guest")
+        guest.send({"type": "join_room", "code": hw["room_code"]})
+        wait_welcome(guest)
+        state = host.wait_for_state(
+            lambda s: (s.get("version") or 0) > (frozen_version or 0), timeout=10)
+        self.assertIsNotNone(state)
+        self.assertGreater(state["version"], frozen_version or 0)
 
     def test_join_unknown_room_errors(self):
         c = self._client("Lost")
