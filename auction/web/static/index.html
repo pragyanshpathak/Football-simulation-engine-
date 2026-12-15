@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FIFA-69 — Multiplayer Auction</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, Segoe UI, Arial, sans-serif; background:#0b1416; color:#e6f1ef; }
+  header { padding:14px 18px; background:#102a2e; border-bottom:2px solid #2ecc71; }
+  header h1 { margin:0; font-size:20px; color:#f1c40f; letter-spacing:.5px; }
+  header p { margin:4px 0 0; color:#8aa7a1; font-size:13px; }
+  main { max-width:1100px; margin:0 auto; padding:16px; }
+  .panel { background:#101e21; border:1px solid #2c5e54; border-radius:8px; padding:14px; margin-bottom:14px; }
+  .panel h2 { margin:0 0 10px; font-size:15px; color:#f1c40f; text-transform:uppercase; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:8px 0; }
+  label { color:#8aa7a1; font-size:13px; }
+  input, select { background:#0e1a1c; color:#e6f1ef; border:1px solid #2c5e54; border-radius:6px; padding:8px 10px; font-size:14px; }
+  input[type=number] { width:110px; }
+  button { background:#1d3a3f; color:#e6f1ef; border:1px solid #2ecc71; border-radius:6px; padding:9px 14px; font-size:14px; cursor:pointer; }
+  button:hover { background:#26545c; }
+  button.primary { background:#14532d; }
+  button.danger { border-color:#ff6b6b; }
+  button:disabled { opacity:.45; cursor:default; }
+  .player-card { font-size:18px; line-height:1.5; }
+  .player-card .big { font-size:24px; font-weight:700; color:#fff; }
+  .price { font-size:18px; font-weight:700; color:#f1c40f; margin:8px 0; }
+  .room-code { font-size:22px; font-weight:800; letter-spacing:2px; color:#f1c40f; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid #1d3338; }
+  th { color:#8aa7a1; text-transform:uppercase; font-size:11px; }
+  .you { color:#2ecc71; font-weight:700; }
+  .leading { color:#f1c40f; font-weight:700; }
+  .err { color:#ff6b6b; min-height:18px; margin-top:8px; }
+  .feed { font-size:12px; color:#b7d5cf; max-height:180px; overflow:auto; }
+  .feed div { padding:2px 0; border-bottom:1px solid #16282c; }
+  .grid { display:grid; grid-template-columns: 1.4fr 1fr; gap:14px; }
+  @media (max-width: 800px) { .grid { grid-template-columns: 1fr; } }
+  .hidden { display:none !important; }
+  .muted { color:#8aa7a1; font-size:12px; }
+  .squad-list { font-size:13px; line-height:1.6; }
+</style>
+</head>
+<body>
+<header>
+  <h1>⚽ FIFA-69 — MULTIPLAYER AUCTION</h1>
+  <p>Create a room and share the code, or join a friend's room. No installs needed.</p>
+</header>
+<main>
+  <!-- LOBBY -->
+  <section id="lobby-view" class="panel">
+    <h2>Join / Create</h2>
+    <div class="row">
+      <label>Your manager name</label><input id="lobby-name" value="Manager 1">
+      <label>Club name</label><input id="lobby-club" value="FC Alpha">
+      <label>Colour</label>
+      <select id="lobby-colour">
+        <option>red</option><option>orange</option><option>yellow</option><option>green</option>
+        <option>cyan</option><option>blue</option><option>magenta</option><option>white</option>
+      </select>
+    </div>
+    <div class="row">
+      <label>Total managers</label>
+      <select id="lobby-total"><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select>
+      <label>Style</label>
+      <select id="lobby-format"><option value="free" selected>Free bidding</option><option value="turn">Turn by turn</option></select>
+      <label>Budget €M</label><input id="lobby-budget" type="number" value="250">
+      <label>Squad size</label><input id="lobby-squad" type="number" value="18">
+      <label>Closing wait (sec)</label><input id="lobby-closing" type="number" value="60">
+      <label>Minimum OVR</label><input id="lobby-minovr" type="number" value="80">
+    </div>
+    <div class="row">
+      <button id="create-btn" class="primary">Create Private Room</button>
+      <button id="match-btn">Quick Matchmaking</button>
+    </div>
+    <div class="row">
+      <label>Room code</label><input id="lobby-code" placeholder="e.g. K7P2QX" style="text-transform:uppercase">
+      <button id="join-btn">Join Private Room</button>
+    </div>
+    <div id="lobby-error" class="err"></div>
+    <p class="muted">Trading Centre and Tournament screens are in the desktop version for now; the browser version covers the auction itself.</p>
+  </section>
+
+  <!-- ROOM -->
+  <section id="room-view" class="hidden">
+    <div class="panel">
+      <h2>Room <span id="room-code" class="room-code">—</span> <button id="copy-code-btn" type="button">Copy code</button></h2>
+      <div id="room-status" class="price">Connecting…</div>
+      <div id="player-card" class="player-card">Waiting for the first player…</div>
+      <div id="price-line" class="price"></div>
+      <div class="row">
+        <input id="bid-amount" type="number" step="0.5" min="0" placeholder="Your bid €M — Enter = bid">
+        <button id="bid-btn" class="primary">Place Bid</button>
+        <button id="pass-btn">Pass</button>
+        <button id="withdraw-btn" class="danger">Withdraw</button>
+        <button id="start-btn">Start Next Lot</button>
+        <button id="leave-btn">Leave Room</button>
+      </div>
+      <div class="err" id="room-error"></div>
+    </div>
+    <div class="grid">
+      <div class="panel">
+        <h2>Managers</h2>
+        <table><thead><tr><th>Manager</th><th>Club</th><th>Type</th><th>Budget</th><th>Squad</th><th>This lot</th></tr></thead>
+        <tbody id="managers-body"></tbody></table>
+      </div>
+      <div>
+        <div class="panel">
+          <h2>My Squad</h2>
+          <div id="my-squad" class="squad-list">—</div>
+        </div>
+        <div class="panel">
+          <h2>Live feed</h2>
+          <div id="feed" class="feed"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+<script>
+let sessionId = null, pollTimer = null, roomCode = "";
+
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function eur(v) {
+  if (v === null || v === undefined) return "—";
+  return "€" + (v >= 1000000 ? (v/1000000).toFixed(1) + "M" : v.toLocaleString());
+}
+function lobbySettings() {
+  return {
+    format: document.getElementById("lobby-format").value,
+    budget_per_manager_eur: Math.round(parseFloat(document.getElementById("lobby-budget").value || "250") * 1000000),
+    squad_size: parseInt(document.getElementById("lobby-squad").value || "18", 10),
+    closing_wait_seconds: parseFloat(document.getElementById("lobby-closing").value || "60"),
+    min_nomination_rating: parseInt(document.getElementById("lobby-minovr").value || "80", 10),
+  };
+}
+async function startSession(mode) {
+  const err = document.getElementById("lobby-error");
+  err.textContent = "Connecting…";
+  const payload = {
+    mode,
+    name: document.getElementById("lobby-name").value || "Manager",
+    club_name: document.getElementById("lobby-club").value || "FC",
+    colour: document.getElementById("lobby-colour").value,
+    total_managers: parseInt(document.getElementById("lobby-total").value, 10),
+    settings: lobbySettings(),
+    code: document.getElementById("lobby-code").value.trim().toUpperCase(),
+  };
+  try {
+    const resp = await fetch("/api/session", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(payload)});
+    const data = await resp.json();
+    if (!resp.ok) { err.textContent = data.error || "Could not join."; return; }
+    sessionId = data.session_id; roomCode = data.room_code;
+    document.getElementById("lobby-view").classList.add("hidden");
+    document.getElementById("room-view").classList.remove("hidden");
+    document.getElementById("room-code").textContent = roomCode;
+    pollState();
+    pollTimer = setInterval(pollState, 500);
+  } catch (e) {
+    err.textContent = "Connection failed: " + e;
+  }
+}
+function feedLine(text) {
+  const feed = document.getElementById("feed");
+  const div = document.createElement("div");
+  div.textContent = text;
+  feed.prepend(div);
+  while (feed.children.length > 40) feed.lastChild.remove();
+}
+async function pollState() {
+  if (!sessionId) return;
+  try {
+    const resp = await fetch("/api/state?session_id=" + encodeURIComponent(sessionId));
+    const data = await resp.json();
+    if (!resp.ok) {
+      stopPolling();
+      document.getElementById("lobby-view").classList.remove("hidden");
+      document.getElementById("room-view").classList.add("hidden");
+      document.getElementById("lobby-error").textContent = data.error || "Session ended.";
+      sessionId = null;
+      return;
+    }
+    for (const ev of data.events || []) feedLine(ev.message || ev.type || "");
+    if (data.state) render(data.state);
+  } catch (e) { /* transient; next poll retries */ }
+}
+function stopPolling() { if (pollTimer) { clearInterval(pollTimer); pollTimer = null; } }
+
+function render(state) {
+  const managers = new Map((state.managers || []).map(m => [m.manager_id, m]));
+  const you = managers.get(state.your_manager_id);
+  document.getElementById("room-code").textContent = state.room_code || roomCode;
+  document.getElementById("room-status").textContent =
+    `You are ${you ? you.name : "?"} (${you ? you.club_name : "?"}) • Budget left: ${eur(you ? you.budget_eur : null)}`;
+  const lot = state.lot;
+  const playerEl = document.getElementById("player-card");
+  const priceEl = document.getElementById("price-line");
+  if (!lot) {
+    playerEl.textContent = "No player is on auction right now. Press Start Next Lot when ready.";
+    priceEl.textContent = "";
+  } else {
+    const p = lot.player;
+    playerEl.innerHTML = `<span class="big">${esc(p.name)}</span> • OVR ${p.rating} • ${esc(p.position)} (${esc(p.group)}) • Age ${p.age}<br>` +
+      `${esc(p.club)} — ${esc(p.league)} • Market value (reference): ${eur(p.value_eur)}`;
+    if (lot.status === "sold") {
+      const w = managers.get(lot.winner_id) || {};
+      priceEl.textContent = `SOLD to ${w.name || "?"} for ${eur(lot.winning_price_eur)}`;
+    } else if (lot.status === "unsold") {
+      priceEl.textContent = "UNSOLD — nobody bought this player.";
+    } else if (lot.status === "awaiting_first_bid") {
+      const cur = managers.get(lot.current_turn_id) || {};
+      priceEl.textContent = `Waiting for the FIRST bid from ${cur.name || "?"} (${cur.club_name || "?"}) — they choose the amount, or pass.`;
+    } else {
+      const leader = managers.get(lot.leader_id) || {};
+      let text = `Highest bid: ${eur(lot.current_bid_eur)} by ${leader.name || "?"} (${leader.club_name || "?"})`;
+      if (lot.deadline_remaining_seconds !== null && lot.deadline_remaining_seconds !== undefined)
+        text += ` • Closes in ${Math.ceil(lot.deadline_remaining_seconds)}s if nobody bids`;
+      priceEl.textContent = text;
+    }
+  }
+  const tbody = document.getElementById("managers-body");
+  tbody.innerHTML = (state.managers || []).map(m => {
+    let status = "—";
+    if (lot && (lot.status === "active" || lot.status === "awaiting_first_bid")) {
+      if (m.manager_id === lot.leader_id) status = '<span class="leading">LEADING</span>';
+      else if ((lot.withdrawn_ids || []).includes(m.manager_id)) status = "Withdrawn";
+      else if (lot.current_turn_id === m.manager_id) status = "To act";
+      else if ((lot.alive_ids || []).includes(m.manager_id)) status = "Active";
+    }
+    const youMark = m.manager_id === state.your_manager_id ? ' <span class="you">★YOU</span>' : "";
+    return `<tr><td>${esc(m.name)}${youMark}</td><td>${esc(m.club_name)}</td><td>${esc(m.kind)}</td>` +
+      `<td>${eur(m.budget_eur)}</td><td>${m.squad.length}/${(state.settings || {}).squad_size || "?"}</td><td>${status}</td></tr>`;
+  }).join("");
+  const mySquad = you ? you.squad : [];
+  document.getElementById("my-squad").innerHTML = mySquad.length
+    ? mySquad.map(p => `${esc(p.name)} — ${p.rating} ${esc(p.position)}`).join("<br>")
+    : "No players bought yet.";
+}
+
+async function sendAction(payload) {
+  const errEl = document.getElementById("room-error");
+  errEl.textContent = "";
+  try {
+    const resp = await fetch("/api/action", {method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({session_id: sessionId, ...payload})});
+    const data = await resp.json();
+    if (!resp.ok) errEl.textContent = data.error || "Action failed.";
+  } catch (e) { errEl.textContent = "Connection problem: " + e; }
+  pollState();
+}
+function submitBid() {
+  const raw = document.getElementById("bid-amount").value.trim();
+  const millions = parseFloat(raw);
+  if (!raw || isNaN(millions) || millions <= 0) {
+    document.getElementById("room-error").textContent = "Enter a bid amount in € millions, e.g. 35";
+    return;
+  }
+  sendAction({type:"bid", amount_eur: Math.round(millions * 1000000),
+              bid_id: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()))});
+  document.getElementById("bid-amount").value = "";
+}
+
+document.getElementById("create-btn").onclick = () => startSession("create");
+document.getElementById("match-btn").onclick = () => startSession("matchmaking");
+document.getElementById("join-btn").onclick = () => startSession("join");
+document.getElementById("bid-btn").onclick = submitBid;
+document.getElementById("bid-amount").addEventListener("keydown", e => { if (e.key === "Enter") submitBid(); });
+document.getElementById("pass-btn").onclick = () => sendAction({type:"pass"});
+document.getElementById("withdraw-btn").onclick = () => sendAction({type:"withdraw"});
+document.getElementById("start-btn").onclick = () => sendAction({type:"start_lot"});
+document.getElementById("copy-code-btn").onclick = async () => {
+  try { await navigator.clipboard.writeText(roomCode); feedLine("Room code copied: " + roomCode); } catch (e) {}
+};
+document.getElementById("leave-btn").onclick = async () => {
+  stopPolling();
+  try { await fetch("/api/leave", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({session_id: sessionId})}); } catch (e) {}
+  sessionId = null;
+  document.getElementById("room-view").classList.add("hidden");
+  document.getElementById("lobby-view").classList.remove("hidden");
+};
+</script>
+</body>
+</html>

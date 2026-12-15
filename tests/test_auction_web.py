@@ -1,0 +1,141 @@
+import json
+import tempfile
+import time
+import unittest
+import urllib.error
+import urllib.request
+from http.server import ThreadingHTTPServer
+
+from auction.web.server import BrowserAuctionApp, make_handler
+
+SMALL_SETTINGS = {
+    "format": "free", "squad_size": 2,
+    "min_goalkeepers": 0, "min_defenders": 0,
+    "min_midfielders": 0, "min_forwards": 0,
+    "min_nomination_rating": 0,
+    "budget_per_manager_eur": 50_000_000,
+    "closing_wait_seconds": 2,
+}
+
+
+def http_json(method, url, payload=None):
+    data = json.dumps(payload).encode() if payload is not None else None
+    req = urllib.request.Request(url, data=data, method=method,
+                                 headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            return resp.status, json.loads(resp.read().decode())
+    except urllib.error.HTTPError as exc:
+        return exc.code, json.loads(exc.read().decode())
+
+
+class BrowserAuctionWebTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.app = BrowserAuctionApp(save_dir=self._tmp.name)
+        self.app.start()
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(self.app))
+        self.port = self.server.server_address[1]
+        import threading
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.base = f"http://127.0.0.1:{self.port}"
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.app.stop()
+        self._tmp.cleanup()
+
+    def _session(self, mode="create", **extra):
+        payload = {"mode": mode, "name": "Web Host", "club_name": "FC Web",
+                   "colour": "red", "total_managers": 2, "settings": SMALL_SETTINGS}
+        payload.update(extra)
+        status, data = http_json("POST", self.base + "/api/session", payload)
+        self.assertEqual(status, 200, data)
+        return data
+
+    def _state(self, session_id):
+        status, data = http_json("GET", f"{self.base}/api/state?session_id={session_id}")
+        self.assertEqual(status, 200, data)
+        return data
+
+    def test_index_serves_lobby_and_room_ui(self):
+        with urllib.request.urlopen(self.base + "/", timeout=10) as resp:
+            html = resp.read().decode()
+        self.assertIn("MULTIPLAYER AUCTION", html)
+        self.assertIn("bid-btn", html)
+        self.assertIn("room-code", html)
+
+    def test_create_session_start_lot_and_bid(self):
+        # Two web sessions (host + joined guest, no AI seats left) keep
+        # prices deterministic for assertions.
+        created = self._session()
+        self.assertEqual(len(created["room_code"]), 6)
+        sid = created["session_id"]
+        guest = self._session(mode="join", code=created["room_code"], name="Web Guest")
+        sessions = {created["manager_id"]: sid, guest["manager_id"]: guest["session_id"]}
+
+        status, _ = http_json("POST", self.base + "/api/action",
+                              {"session_id": sid, "type": "start_lot"})
+        self.assertEqual(status, 200)
+
+        deadline = time.time() + 10
+        state = None
+        attempt = 0
+        while time.time() < deadline:
+            data = self._state(sid)
+            state = data["state"]
+            lot = state["lot"]
+            if lot and lot["status"] == "active":
+                break
+            if lot and lot["status"] == "awaiting_first_bid":
+                attempt += 1
+                actor_sid = sessions[lot["current_turn_id"]]
+                http_json("POST", self.base + "/api/action",
+                          {"session_id": actor_sid, "type": "bid",
+                           "amount_eur": 2_000_000, "bid_id": f"web-first-{attempt}"})
+            time.sleep(0.2)
+        self.assertIsNotNone(state)
+        self.assertIsNotNone(state["lot"])
+        self.assertEqual(state["lot"]["status"], "active")
+        self.assertEqual(len(state["managers"]), 2)
+
+        # The other human outbids by exactly +1M with a known bid id.
+        leader = state["lot"]["leader_id"]
+        bidder_id = next(m for m in sessions if m != leader)
+        target = state["lot"]["current_bid_eur"] + 1_000_000
+        http_json("POST", self.base + "/api/action",
+                  {"session_id": sessions[bidder_id], "type": "bid",
+                   "amount_eur": target, "bid_id": "web-dup"})
+        deadline = time.time() + 10
+        while time.time() < deadline:
+            state = self._state(sid)["state"]
+            if state["lot"] and state["lot"]["current_bid_eur"] == target:
+                break
+            time.sleep(0.2)
+        self.assertEqual(state["lot"]["current_bid_eur"], target)
+
+        # Resending the same bid_id is deduped by the game server.
+        http_json("POST", self.base + "/api/action",
+                  {"session_id": sessions[bidder_id], "type": "bid",
+                   "amount_eur": target + 5_000_000, "bid_id": "web-dup"})
+        time.sleep(0.5)
+        data = self._state(sessions[bidder_id])
+        events = [e for e in data["events"] if e.get("type") == "notice"]
+        self.assertTrue(events, "duplicate bid should produce a notice event")
+        self.assertEqual(self._state(sid)["state"]["lot"]["current_bid_eur"], target)
+
+    def test_join_unknown_room_returns_error(self):
+        status, data = http_json("POST", self.base + "/api/session",
+                                  {"mode": "join", "code": "ZZZZZZ",
+                                   "name": "Lost", "club_name": "FC Lost"})
+        self.assertEqual(status, 400)
+        self.assertIn("No room", data["error"])
+
+    def test_unknown_session_state_404(self):
+        status, _data = http_json("GET", self.base + "/api/state?session_id=nope")
+        self.assertEqual(status, 404)
+
+
+if __name__ == "__main__":
+    unittest.main()
