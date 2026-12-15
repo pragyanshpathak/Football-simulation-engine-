@@ -35,6 +35,7 @@ from textual.containers import Horizontal, Vertical
 from textual.screen import Screen
 from textual.widgets import Button, RichLog, Static
 
+from tui.live_web import LiveWebServer
 from tui.pitch_view import POSITIONS
 
 GRID_W = 76
@@ -294,6 +295,13 @@ class MatchLiveScreen(Screen):
         self._pass_t0 = 0.0
         self._next_pass_t = 1.2
         self._finished_at_t = None
+        # Browser mirror (localhost web server serving /state snapshots).
+        self._feed_lines: list[dict] = []
+        self._feed_seq = 0
+        self._continue_ready = False
+        self._remote_skip = False
+        self._remote_continue = False
+        self._web_server: LiveWebServer | None = None
 
     # -- grid sizing -----------------------------------------------------------
 
@@ -349,13 +357,102 @@ class MatchLiveScreen(Screen):
         self._last_tick = time.monotonic()
         self._render_all()
         self.set_interval(0.05, self._advance_frame)
+        self._start_web_server()
         if self._failure_pending:
             self._failure_pending = False
             self._apply_failure()
 
+    # -- browser mirror ---------------------------------------------------------
+
+    def _start_web_server(self) -> bool:
+        """Start the localhost browser view; returns True on success."""
+        try:
+            server = LiveWebServer(self.snapshot_dict, self._remote_control)
+            if not server.start():
+                return False
+        except Exception:
+            return False
+        self._web_server = server
+        try:
+            legend = self.query_one("#ml-legend", Static)
+            legend.update(
+                "Legend: ● Home (cyan)   ● Away (magenta)   ★ Ball    •    Space pause • Esc skip\n"
+                f"Watch it smoother in your browser: http://127.0.0.1:{server.port}/")
+        except Exception:
+            pass
+        return True
+
+    def stop_web_server(self) -> None:
+        server, self._web_server = self._web_server, None
+        if server is not None:
+            server.stop()
+
+    def on_unmount(self) -> None:
+        self.stop_web_server()
+
+    def _remote_control(self, action: str, payload: dict) -> None:
+        """Browser control requests (called from the HTTP thread; only
+        plain attribute writes here — the frame loop acts on them)."""
+        if action == "skip":
+            self._remote_skip = True
+        elif action == "continue":
+            self._remote_continue = True
+        elif action == "pause":
+            self._paused = not self._paused
+        elif action == "speed":
+            speed = payload.get("speed")
+            if speed in (1, 2, 4):
+                self._speed = int(speed)
+
+    def snapshot_dict(self) -> dict:
+        """JSON-serializable live state for the browser view."""
+        gw = max(1, self._grid_w - 1)
+        gh = max(1, self._grid_h - 1)
+        players = []
+        for side, xi, positions in (("home", self._home_xi, self._home_pos),
+                                    ("away", self._away_xi, self._away_pos)):
+            for player, (x, y) in zip(xi, positions):
+                players.append({
+                    "side": side,
+                    "x": max(0.0, min(1.0, x / gw)),
+                    "y": max(0.0, min(1.0, y / gh)),
+                    "name": player.get("name", ""),
+                })
+        finished = bool(self._finished_result is not None and (
+            self._continue_ready
+            or (self._finished_result is not None
+                and self._revealed >= len(self._finished_result.events))))
+        return {
+            "home_name": self.home_name,
+            "away_name": self.away_name,
+            "minute": str(self._minute_label),
+            "score": [int(self._score[0]), int(self._score[1])],
+            "xg": [float(self._xg[0]), float(self._xg[1])],
+            "possession": [int(self._possession[0]), int(self._possession[1])],
+            "momentum": float(self._momentum),
+            "phase": self._phase,
+            "paused": bool(self._paused),
+            "speed": int(self._speed),
+            "failed": bool(self._failed),
+            "finished": finished or bool(self._failed),
+            "ball": {"x": max(0.0, min(1.0, self._ball[0] / gw)),
+                     "y": max(0.0, min(1.0, self._ball[1] / gh))},
+            "players": players,
+            "feed": list(self._feed_lines[-80:]),
+        }
+
+    def _dismiss(self, result) -> None:
+        self.stop_web_server()
+        self.dismiss(result)
+
     def _apply_failure(self) -> None:
+        self._feed_seq += 1
+        self._feed_lines.append({"seq": self._feed_seq,
+                                  "text": "⚠ Match simulation failed — press Continue.",
+                                  "kind": "miss"})
         self.query_one("#ml-feed", RichLog).write("⚠ Match simulation failed — press Continue.")
         self.query_one("#ml-continue-btn", Button).disabled = False
+        self._continue_ready = True
 
     def set_finished(self, result) -> None:
         self._finished_result = result
@@ -418,6 +515,10 @@ class MatchLiveScreen(Screen):
                  "decision": "magenta", "save": "yellow", "miss": "red"}.get(event.kind)
         for line in event.text.splitlines():
             feed.write(Text(line, style=style) if style else line)
+            self._feed_seq += 1
+            self._feed_lines.append({"seq": self._feed_seq, "text": line, "kind": event.kind})
+        if len(self._feed_lines) > 200:
+            del self._feed_lines[:100]
 
     # -- continuous play model -------------------------------------------------------
 
@@ -522,6 +623,14 @@ class MatchLiveScreen(Screen):
         now = time.monotonic()
         dt_real = now - self._last_tick
         self._last_tick = now
+        # Browser remote controls (set from the HTTP thread).
+        if self._remote_skip:
+            self._remote_skip = False
+            self._skip_to_end()
+        if self._remote_continue and (self._failed or self._continue_ready):
+            self._remote_continue = False
+            self._dismiss(self._finished_result)
+            return
         if self._paused:
             return
         self._frame += 1
@@ -594,6 +703,7 @@ class MatchLiveScreen(Screen):
                 self._finished_at_t = self._t
         if self._finished_at_t is not None and self._t >= self._finished_at_t + 0.4:
             self.query_one("#ml-continue-btn", Button).disabled = False
+            self._continue_ready = True
 
     def _skip_to_end(self) -> None:
         while True:
@@ -612,6 +722,7 @@ class MatchLiveScreen(Screen):
         self._state = "open"
         if self._finished_result is not None:
             self.query_one("#ml-continue-btn", Button).disabled = False
+            self._continue_ready = True
         self._render_all()
 
     # -- controls --------------------------------------------------------------
@@ -628,7 +739,7 @@ class MatchLiveScreen(Screen):
             self._skip_to_end()
         elif bid == "ml-continue-btn":
             if self._finished_result is not None or self._failed:
-                self.dismiss(self._finished_result)
+                self._dismiss(self._finished_result)
 
     def action_toggle_pause(self) -> None:
         self._paused = not self._paused

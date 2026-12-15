@@ -112,6 +112,47 @@ class TextualPilotTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(results, [None])
             self.assertNotIsInstance(app.screen, MatchLiveScreen)
 
+    async def test_live_screen_browser_mirror_lifecycle(self):
+        import json
+        import queue as queue_module
+        import urllib.request
+
+        from match_engine import find_squad, resolve_starting_xi
+        from tui import helpers as _h
+
+        app = FootballApp()
+        async with app.run_test(size=(140, 45)) as pilot:
+            await pilot.pause()
+            squad = find_squad(_h.mm.real_squads, "Arsenal")
+            xi = resolve_starting_xi(squad, "4-3-3")
+            results = []
+            screen = MatchLiveScreen("Arsenal", "Chelsea", xi, xi,
+                                     queue_module.Queue(), "4-3-3", "4-3-3")
+            app.push_screen(screen, results.append)
+            await pilot.pause()
+            self.assertIsInstance(app.screen, MatchLiveScreen)
+            self.assertIsNotNone(screen._web_server, "browser mirror server should be running")
+            legend_text = str(screen.query_one("#ml-legend").render())
+            self.assertIn("127.0.0.1", legend_text)
+            base = f"http://127.0.0.1:{screen._web_server.port}"
+            state = json.loads(urllib.request.urlopen(base + "/state", timeout=5).read())
+            self.assertEqual(state["home_name"], "Arsenal")
+            self.assertEqual(len(state["players"]), 22)
+            # Fail the match, then Continue from the browser side.
+            screen.set_finished(None)
+            await pilot.pause()
+            req = urllib.request.Request(base + "/continue", data=b"{}",
+                                         headers={"Content-Type": "application/json"},
+                                         method="POST")
+            urllib.request.urlopen(req, timeout=5).read()
+            for _ in range(30):
+                await pilot.pause()
+                if results:
+                    break
+            self.assertEqual(results, [None])
+            self.assertNotIsInstance(app.screen, MatchLiveScreen)
+            self.assertIsNone(screen._web_server)
+
     async def test_simulate_season_summary_modal(self):
         app = FootballApp()
         async with app.run_test(size=(140, 50)) as pilot:

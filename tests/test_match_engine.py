@@ -392,6 +392,50 @@ class LiveTacticalTests(unittest.TestCase):
             for x, y in xi:
                 self.assertTrue(0 <= x < screen._grid_w and 0 <= y < screen._grid_h)
 
+    def test_browser_snapshot_and_web_server(self):
+        import json
+        import queue as queue_module
+        import urllib.request
+
+        from tui.match_live import MatchLiveScreen
+
+        home_xi = me.resolve_starting_xi(squad(84, "H"), "4-3-3")
+        away_xi = me.resolve_starting_xi(squad(80, "A"), "4-3-3")
+        screen = MatchLiveScreen("Home", "Away", home_xi, away_xi, queue_module.Queue())
+        snap = screen.snapshot_dict()
+        self.assertEqual(snap["home_name"], "Home")
+        self.assertEqual(len(snap["players"]), 22)
+        self.assertEqual({p["side"] for p in snap["players"]}, {"home", "away"})
+        for p in snap["players"]:
+            self.assertTrue(0.0 <= p["x"] <= 1.0 and 0.0 <= p["y"] <= 1.0)
+        self.assertTrue(0.0 <= snap["ball"]["x"] <= 1.0)
+
+        self.assertTrue(screen._start_web_server())
+        try:
+            base = f"http://127.0.0.1:{screen._web_server.port}"
+            page = urllib.request.urlopen(base + "/", timeout=5).read().decode("utf-8")
+            self.assertIn('id="pitch"', page)
+            self.assertIn("requestAnimationFrame", page)
+            state = json.loads(urllib.request.urlopen(base + "/state", timeout=5).read())
+            self.assertEqual(state["away_name"], "Away")
+            self.assertEqual(len(state["players"]), 22)
+
+            def post(action, payload):
+                req = urllib.request.Request(
+                    base + "/" + action, data=json.dumps(payload).encode("utf-8"),
+                    headers={"Content-Type": "application/json"}, method="POST")
+                return urllib.request.urlopen(req, timeout=5).read()
+
+            post("pause", {})
+            self.assertTrue(screen._paused)
+            post("speed", {"speed": 4})
+            self.assertEqual(screen._speed, 4)
+            post("skip", {})
+            self.assertTrue(screen._remote_skip)
+        finally:
+            screen.stop_web_server()
+        self.assertIsNone(screen._web_server)
+
     def test_events_carry_live_data_and_stream_in_order(self):
         streamed = []
         res = me.simulate_match_detailed(

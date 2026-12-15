@@ -1851,6 +1851,9 @@ class ManagerDashboardScreen(Screen):
         )
 
     def _after_live_screen(self, result) -> None:
+        live_screen = getattr(self, "_live_screen", None)
+        if live_screen is not None:
+            live_screen.stop_web_server()
         self._live_screen = None
         fixture = getattr(self, "_detailed_fixture", None)
         self._detailed_fixture = None
