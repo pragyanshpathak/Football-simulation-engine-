@@ -1,6 +1,7 @@
 """Save/resume for Multiplayer Auction games (Phase 6).
 
-Format: versioned JSON (``schema="fifa69-auction"``, ``version=1``) with a
+Format: versioned JSON (``schema="fifa69-auction"``, currently ``version=2``;
+v1 saves without trades still load) with a
 SHA-256 integrity hash that IS verified on load (unlike the legacy career
 saves). Saves live in ``~/Documents/FootballGameSaves/AuctionSaves/`` so
 existing Career/Player saves are never touched. Writes are atomic
@@ -36,9 +37,11 @@ from auction.models import (
     Manager,
 )
 from auction.pool import build_pool
+from auction.trading import TradeEvent, TradeProposal, TradingCentre
 
 SCHEMA = "fifa69-auction"
-VERSION = 1
+VERSION = 2  # v2 adds trading proposals/history; v1 saves still load
+SUPPORTED_VERSIONS = (1, 2)
 
 
 class AuctionSaveError(ValueError):
@@ -113,6 +116,14 @@ def serialize(engine: AuctionEngine, clock=None) -> dict:
             "winning_price_eur": lot.winning_price_eur,
         }
 
+    trading = getattr(engine, "trading", None)
+    trades_data = {
+        "counter": trading._counter if trading else 0,
+        "seq": trading._seq if trading else 0,
+        "proposals": [dataclasses.asdict(p) for p in trading.proposals.values()] if trading else [],
+        "history": [dataclasses.asdict(h) for h in trading.history] if trading else [],
+    }
+
     payload = {
         "schema": SCHEMA,
         "version": VERSION,
@@ -124,6 +135,7 @@ def serialize(engine: AuctionEngine, clock=None) -> dict:
         "history": [dataclasses.asdict(h) for h in engine.history],
         "history_seq": engine._seq,
         "current_lot": lot_data,
+        "trades": trades_data,
     }
     payload["integrity_hash"] = _integrity(payload)
     return payload
@@ -159,9 +171,9 @@ def _validate_payload(payload: dict) -> None:
         raise AuctionSaveError("Save data is not a JSON object")
     if payload.get("schema") != SCHEMA:
         raise AuctionSaveError(f"Not a FIFA-69 auction save (schema={payload.get('schema')!r})")
-    if payload.get("version") != VERSION:
+    if payload.get("version") not in SUPPORTED_VERSIONS:
         raise AuctionSaveError(
-            f"Unsupported auction save version {payload.get('version')!r} (expected {VERSION})")
+            f"Unsupported auction save version {payload.get('version')!r} (expected one of {SUPPORTED_VERSIONS})")
     stored = payload.get("integrity_hash")
     body = {k: v for k, v in payload.items() if k != "integrity_hash"}
     if not stored or _integrity(body) != stored:
@@ -246,6 +258,16 @@ def load_game(name_or_path: str | Path, save_dir: str | Path | None = None,
                 winner_id=lot_data.get("winner_id"),
                 winning_price_eur=lot_data.get("winning_price_eur"),
             )
+
+        trades_data = payload.get("trades")
+        if trades_data:
+            trading = TradingCentre(engine)
+            trading._counter = int(trades_data.get("counter", 0))
+            trading._seq = int(trades_data.get("seq", 0))
+            for pdata in trades_data.get("proposals", []):
+                proposal = TradeProposal(**pdata)
+                trading.proposals[proposal.proposal_id] = proposal
+            trading.history = [TradeEvent(**h) for h in trades_data.get("history", [])]
         return engine
     except AuctionSaveError:
         raise

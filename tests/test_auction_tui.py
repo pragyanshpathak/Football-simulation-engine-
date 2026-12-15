@@ -16,6 +16,7 @@ from tui.auction_room import (
     display_xi,
 )
 from tui.auction_setup import AuctionSetupScreen
+from tui.auction_trade import AuctionTradeScreen
 
 
 def _pool_player(name, position, group, rating):
@@ -167,6 +168,44 @@ class AuctionPilotTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIsInstance(app.screen, AuctionLoadScreen)
                     table = app.screen.query_one("#al-table", DataTable)
                     self.assertEqual(table.row_count, 1)
+
+    async def test_trade_centre_cash_for_player_flow(self):
+        app = FootballApp()
+        async with app.run_test(size=(140, 50)) as pilot:
+            room = await self._start_two_human_game(pilot, app)
+            engine = room.engine
+            player = next(p for p in engine.pool.players if p.position == "ST")
+            player.status = "sold"
+            player.sold_to_manager_id = "m1"
+            engine.manager("m1").squad.append(player)
+
+            room.query_one("#ar-trade-btn", Button).press()
+            await pilot.pause()
+            await pilot.pause()
+            self.assertIsInstance(app.screen, AuctionTradeScreen)
+            trade = app.screen
+            trade.query_one("#at-from-select", Select).value = "m1"
+            trade.query_one("#at-to-select", Select).value = "m2"
+            await pilot.pause()
+            trade.query_one("#at-give-player", Select).value = player.player_id
+            trade.query_one("#at-receive-cash", Input).value = "15"
+            trade.query_one("#at-add-give-btn", Button).press()
+            await pilot.pause()
+            summary = str(trade.query_one("#at-offer-summary", Static).render())
+            self.assertIn(player.name, summary)
+
+            trade.query_one("#at-send-btn", Button).press()
+            await pilot.pause()
+            await pilot.pause()
+            self.assertEqual(len(engine.trading.proposals), 1)
+            self.assertEqual(trade.query_one("#at-proposals-table", DataTable).row_count, 1)
+
+            trade.query_one("#at-accept-btn", Button).press()
+            await pilot.pause()
+            await pilot.pause()
+            self.assertIn(player, engine.manager("m2").squad)
+            self.assertEqual(engine.manager("m1").budget_eur,
+                             engine.settings.budget_per_manager_eur + 15_000_000)
 
     async def test_pitch_view_shows_each_managers_team(self):
         app = FootballApp()

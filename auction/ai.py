@@ -160,6 +160,90 @@ class AuctionAI:
         amount = _round_up(amount)  # rounding down could drop below the minimum
         return ("bid", min(amount, cap))
 
+    # -- trading (Phase 7) --------------------------------------------------------
+
+    def evaluate_proposal(self, proposal, pool) -> float:
+        """Net perceived gain (EUR) if this AI accepts the proposal.
+
+        Positive = the deal is good for this AI at its own valuations.
+        Uses perceived values both ways, plus a tactical penalty when
+        giving away a player would drop a group below its minimum.
+        """
+        incoming = sum(self.perceived_value(pool.get(pid)) for pid in proposal.give_players)
+        incoming += proposal.give_cash_eur
+        outgoing = sum(self.perceived_value(pool.get(pid)) for pid in proposal.receive_players)
+        outgoing += proposal.receive_cash_eur
+        if self.personality == PERSONALITY_TACTICAL:
+            from auction.squad import positional_counts as _counts
+
+            counts = _counts(self.manager.squad)
+            minimums = self.settings.positional_minimums
+            for pid in proposal.receive_players:
+                player = pool.get(pid)
+                if counts[player.group] - 1 < minimums[player.group]:
+                    outgoing += player.value_eur * 0.25
+        return incoming - outgoing
+
+    def decide_proposal(self, proposal, pool) -> str:
+        """Accept/reject from this AI's point of view (receiver = this AI)."""
+        net = self.evaluate_proposal(proposal, pool)
+        given_value = (sum(pool.get(pid).value_eur for pid in proposal.receive_players)
+                       + proposal.receive_cash_eur)
+        if self.personality == PERSONALITY_AGGRESSIVE:
+            threshold = -0.15 * max(given_value, 1)
+        elif self.personality == PERSONALITY_BARGAIN:
+            threshold = 0.10 * max(given_value, 1)
+        else:
+            threshold = 0.0
+        return "accept" if net >= threshold else "reject"
+
+    def counter_terms(self, proposal, pool) -> dict:
+        """Counteroffer terms from this AI: same players, cash split halfway
+        toward this AI's valuation of the gap."""
+        incoming_value = sum(self.perceived_value(pool.get(pid)) for pid in proposal.give_players)
+        outgoing_value = sum(self.perceived_value(pool.get(pid)) for pid in proposal.receive_players)
+        net = incoming_value - outgoing_value  # before cash on either side
+        give_cash = receive_cash = 0
+        if net >= 0:
+            give_cash = _round_down(net / 2)  # AI pays half the surplus
+        else:
+            receive_cash = _round_down(-net / 2)  # proposer pays half the shortfall
+        return {
+            "give_players": list(proposal.receive_players),
+            "give_cash_eur": int(give_cash),
+            "receive_players": list(proposal.give_players),
+            "receive_cash_eur": int(receive_cash),
+        }
+
+    def propose_trade_terms(self, target: Manager, pool) -> dict | None:
+        """Terms for this AI to buy one player from ``target``, or None."""
+        from auction.squad import can_add_player
+
+        candidates = [
+            p for p in target.squad
+            if can_add_player(self.manager, p, self.settings)
+        ]
+        if not candidates:
+            return None
+        wanted = max(candidates, key=lambda p: self.perceived_value(p))
+        offer_fraction = {
+            PERSONALITY_AGGRESSIVE: 0.95,
+            PERSONALITY_BARGAIN: 0.70,
+            PERSONALITY_YOUTH: 0.85,
+            PERSONALITY_TACTICAL: 0.85,
+            PERSONALITY_OPPORTUNIST: 0.80,
+        }[self.personality]
+        cash = _round_down(self.perceived_value(wanted) * offer_fraction)
+        cash = min(cash, _round_down(self.manager.budget_eur))
+        if cash < self.settings.min_first_bid_eur:
+            return None
+        return {
+            "give_players": [],
+            "give_cash_eur": int(cash),
+            "receive_players": [wanted.player_id],
+            "receive_cash_eur": 0,
+        }
+
     # -- engine adapter ---------------------------------------------------------
 
     def act_for_manager(self, engine, market_context: dict | None = None) -> str | None:
