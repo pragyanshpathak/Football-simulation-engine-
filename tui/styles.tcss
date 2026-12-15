@@ -227,6 +227,38 @@ Input, Select {
     min-width: 20;
 }
 
+/* Multiplayer Auction */
+.auction-info {
+    height: auto;
+}
+
+.auction-price {
+    text-style: bold;
+    color: #f1c40f;
+    height: auto;
+}
+
+.countdown-urgent {
+    color: #ff6b6b;
+    text-style: bold;
+}
+
+.auction-cover {
+    height: auto;
+    padding: 2 2;
+    color: #f1c40f;
+    text-style: bold;
+}
+
+.au-manager-row {
+    height: 3;
+}
+
+.au-manager-row Input, .au-manager-row Select {
+    margin-right: 1;
+    margin-bottom: 0;
+}
+
 /* Squad Pitch View */
 #sq-pitch-view {
     width: 86;

@@ -9,6 +9,7 @@ from textual.containers import Vertical
 from textual.screen import Screen
 from textual.widgets import Button, Footer, Header, Label, Static
 
+from tui.auction_setup import AuctionSetupScreen
 from tui.manager_career import ManagerSetupScreen
 from tui.player_career import PlayerCareerSetupScreen, QuickMatchScreen
 
@@ -29,7 +30,8 @@ class MainMenuScreen(Screen):
             yield Button("1. Manager Career Mode 3.0", variant="success", id="menu-manager", classes="menu-btn")
             yield Button("2. Player Career Mode", variant="primary", id="menu-player", classes="menu-btn")
             yield Button("3. Quick Match (Head-to-Head)", variant="warning", id="menu-quick", classes="menu-btn")
-            yield Button("4. Quit", variant="error", id="menu-quit", classes="menu-btn")
+            yield Button("4. Multiplayer Auction", variant="primary", id="menu-auction", classes="menu-btn")
+            yield Button("5. Quit", variant="error", id="menu-quit", classes="menu-btn")
         yield Footer()
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
@@ -40,6 +42,8 @@ class MainMenuScreen(Screen):
             self.app.push_screen(PlayerCareerSetupScreen())
         elif bid == "menu-quick":
             self.app.push_screen(QuickMatchScreen())
+        elif bid == "menu-auction":
+            self.app.push_screen(AuctionSetupScreen())
         elif bid == "menu-quit":
             self.app.exit()
 
@@ -53,6 +57,9 @@ class FootballApp(App):
     TITLE = "Football Career & Manager Simulator"
     SUB_TITLE = "Textual TUI"
     CSS_PATH = CSS_PATH
+    # No custom commands exist in this app; the palette only intercepts
+    # clicks aimed at hidden widgets (see tests/test_tui.py history).
+    ENABLE_COMMAND_PALETTE = False
 
     def on_mount(self) -> None:
         self.push_screen(MainMenuScreen())
