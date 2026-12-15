@@ -9,14 +9,18 @@ layer contains no game rules of its own.
 from __future__ import annotations
 
 import json
+import random
 import threading
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from auction.ai import AuctionAI
 from auction.net.client import AuctionClient
 from auction.net.server import AuctionServer
+from auction.tournament import Tournament, TournamentError, TournamentSettings
+from auction.trading import TradingCentre, TradingError
 
 STATIC_INDEX = Path(__file__).parent / "static" / "index.html"
 
@@ -129,6 +133,118 @@ class BrowserAuctionApp:
         else:
             raise WebSessionError(f"Unknown action: {mtype!r}")
 
+    def _room_for(self, client: AuctionClient):
+        code = (client.welcome or {}).get("room_code")
+        room = self.internal.rooms.get(code or "")
+        if room is None:
+            raise WebSessionError("Your room no longer exists on the server.")
+        return room
+
+    def _ai_respond(self, room, trading: TradingCentre, proposal) -> None:
+        brain = room.brains.get(proposal.to_manager_id)
+        if brain is None:
+            mgr = room.engine.manager(proposal.to_manager_id)
+            if mgr.kind != "ai":
+                return
+            brain = AuctionAI(mgr, room.engine.settings, rng=random.Random(9000 + len(room.brains)))
+            room.brains[proposal.to_manager_id] = brain
+        if brain.decide_proposal(proposal, room.engine.pool) == "accept":
+            trading.accept(proposal.proposal_id, proposal.to_manager_id)
+        elif random.random() < 0.5:
+            trading.counter(proposal.proposal_id, proposal.to_manager_id,
+                            **brain.counter_terms(proposal, room.engine.pool))
+        else:
+            trading.reject(proposal.proposal_id, proposal.to_manager_id)
+
+    def trade_action(self, session_id: str, payload: dict) -> None:
+        client = self._client(session_id)
+        room = self._room_for(client)
+        manager_id = (client.welcome or {}).get("manager_id")
+        engine = room.engine
+        trading = engine.trading or TradingCentre(engine)
+        action = payload.get("action")
+        try:
+            with room.lock:
+                if action == "propose":
+                    terms = dict(
+                        give_players=list(payload.get("give_players") or []),
+                        give_cash_eur=int(payload.get("give_cash_eur") or 0),
+                        receive_players=list(payload.get("receive_players") or []),
+                        receive_cash_eur=int(payload.get("receive_cash_eur") or 0),
+                    )
+                    parent = payload.get("counter_parent_id")
+                    if parent:
+                        proposal = trading.counter(str(parent), manager_id, **terms)
+                    else:
+                        proposal = trading.propose(
+                            manager_id, str(payload.get("to_manager_id") or ""), **terms)
+                    if engine.manager(proposal.to_manager_id).kind == "ai":
+                        self._ai_respond(room, trading, proposal)
+                elif action == "accept":
+                    trading.accept(str(payload.get("proposal_id")), manager_id)
+                elif action == "reject":
+                    trading.reject(str(payload.get("proposal_id")), manager_id)
+                elif action == "cancel":
+                    trading.cancel(str(payload.get("proposal_id")), manager_id)
+                elif action == "ai_respond":
+                    proposal = trading.proposals.get(str(payload.get("proposal_id")))
+                    if proposal is None:
+                        raise WebSessionError("Unknown proposal.")
+                    self._ai_respond(room, trading, proposal)
+                elif action == "ai_offer":
+                    target = engine.manager(manager_id)
+                    ais = [m for m in engine.managers
+                           if m.kind == "ai" and m.manager_id != manager_id]
+                    if not ais:
+                        raise WebSessionError("No AI managers in this room.")
+                    ai_mgr = random.choice(ais)
+                    brain = room.brains.get(ai_mgr.manager_id) or AuctionAI(
+                        ai_mgr, engine.settings, rng=random.Random(9100 + len(room.brains)))
+                    room.brains[ai_mgr.manager_id] = brain
+                    terms = brain.propose_trade_terms(target, engine.pool)
+                    if terms is None:
+                        raise WebSessionError(f"{ai_mgr.name} could not find a deal it wants right now.")
+                    trading.propose(ai_mgr.manager_id, manager_id, **terms)
+                else:
+                    raise WebSessionError(f"Unknown trade action: {action!r}")
+                self.internal._after_change(room)
+        except TradingError as exc:
+            raise WebSessionError(str(exc)) from None
+
+    def tournament_action(self, session_id: str, payload: dict) -> None:
+        client = self._client(session_id)
+        room = self._room_for(client)
+        manager_id = (client.welcome or {}).get("manager_id")
+        engine = room.engine
+        action = payload.get("action")
+        try:
+            with room.lock:
+                if action == "create":
+                    settings = TournamentSettings(
+                        format=str(payload.get("format") or "league"),
+                        double_round_robin=bool(payload.get("double_round_robin", True)),
+                        group_size=int(payload.get("group_size") or 4),
+                    )
+                    Tournament.create(engine, settings)
+                else:
+                    tournament = engine.tournament
+                    if tournament is None:
+                        raise WebSessionError("No tournament yet — create one first.")
+                    if action == "set_xi":
+                        tournament.set_starting_xi(
+                            manager_id, str(payload.get("formation") or "4-3-3"),
+                            [str(x) for x in (payload.get("xi_player_ids") or [])])
+                    elif action == "play":
+                        tournament.play_fixture(str(payload.get("fixture_id") or ""),
+                                                detailed=bool(payload.get("detailed")))
+                    elif action == "sim_all":
+                        tournament.sim_all_remaining()
+                    else:
+                        raise WebSessionError(f"Unknown tournament action: {action!r}")
+                self.internal._after_change(room)
+        except TournamentError as exc:
+            raise WebSessionError(str(exc)) from None
+
     def leave(self, session_id: str) -> None:
         with self._lock:
             client = self.sessions.pop(session_id or "", None)
@@ -191,6 +307,12 @@ def make_handler(app: BrowserAuctionApp):
                     self._send_json(result)
                 elif parsed.path == "/api/action":
                     app.action(str(payload.get("session_id") or ""), payload)
+                    self._send_json({"ok": True})
+                elif parsed.path == "/api/trade":
+                    app.trade_action(str(payload.get("session_id") or ""), payload)
+                    self._send_json({"ok": True})
+                elif parsed.path == "/api/tournament":
+                    app.tournament_action(str(payload.get("session_id") or ""), payload)
                     self._send_json({"ok": True})
                 elif parsed.path == "/api/leave":
                     app.leave(str(payload.get("session_id") or ""))

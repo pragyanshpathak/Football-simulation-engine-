@@ -140,6 +140,81 @@
       <div id="squad-groups" class="squad-groups"></div>
       <p class="muted">Tip: click any manager in the Managers table to view their squad here. Pitch shows best XI from bought players.</p>
     </div>
+    <div class="panel">
+      <h2>Manager Stats — Comparison</h2>
+      <table><thead><tr><th>Manager</th><th>Spent</th><th>Left</th><th>Squad value</th><th>Squad</th><th>Won</th><th>Bids</th><th>Biggest buy</th><th>Best bargain</th></tr></thead>
+      <tbody id="stats-body"></tbody></table>
+    </div>
+    <div class="panel">
+      <h2>Trading Centre</h2>
+      <div class="row">
+        <label>Trade with:</label><select id="trade-to-select"></select>
+        <label>Cash I give (€M):</label><input id="trade-give-cash" type="number" step="0.5" min="0" placeholder="0" style="width:90px">
+        <label>Cash I receive (€M):</label><input id="trade-receive-cash" type="number" step="0.5" min="0" placeholder="0" style="width:90px">
+      </div>
+      <div class="grid">
+        <div><h3 style="color:#f1c40f;font-size:13px;margin:4px 0">Players I give</h3><div id="trade-give-players" class="squad-list">—</div></div>
+        <div><h3 style="color:#f1c40f;font-size:13px;margin:4px 0">Players I want</h3><div id="trade-want-players" class="squad-list">—</div></div>
+      </div>
+      <div id="trade-summary" class="squad-list" style="margin:8px 0"></div>
+      <div class="row">
+        <button id="trade-send-btn" class="primary">Send Proposal</button>
+        <button id="trade-clear-btn">Clear</button>
+        <button id="trade-ai-offer-btn">🤖 AI: Make Me an Offer</button>
+        <span id="trade-counter-note" class="muted"></span>
+      </div>
+      <div class="err" id="trade-error"></div>
+      <h3 style="color:#f1c40f;font-size:13px">Proposals</h3>
+      <div id="trade-proposals" class="feed"></div>
+      <h3 style="color:#f1c40f;font-size:13px">Transaction history</h3>
+      <div id="trade-history" class="feed"></div>
+    </div>
+    <div class="panel">
+      <h2>Tournament Hub</h2>
+      <div id="tournament-setup">
+        <div class="row">
+          <label>Format:</label>
+          <select id="tournament-format-select">
+            <option value="league" selected>League</option>
+            <option value="knockout">Knockout</option>
+            <option value="groups_knockout">Groups + Knockout</option>
+          </select>
+          <label>League rounds:</label>
+          <select id="tournament-rr-select"><option value="double" selected>Double (home &amp; away)</option><option value="single">Single</option></select>
+          <button id="tournament-create-btn" class="primary">Create Tournament</button>
+        </div>
+        <div id="tournament-eligibility" class="squad-list"></div>
+      </div>
+      <div id="tournament-info" class="price"></div>
+      <h3 style="color:#f1c40f;font-size:13px">My Starting XI — pick manually</h3>
+      <div class="row">
+        <label>Formation:</label>
+        <select id="tournament-formation-select">
+          <option selected>4-3-3</option><option>4-3-3 Holding</option><option>4-3-3 Attack</option>
+          <option>4-3-3 False 9</option><option>4-4-2</option><option>4-2-3-1</option><option>3-5-2</option>
+        </select>
+        <button id="tournament-save-xi-btn" class="primary">Save My XI</button>
+      </div>
+      <div id="tournament-xi-slots"></div>
+      <div class="pitch-wrap"><pre id="tournament-pitch" class="pitch-pre"></pre></div>
+      <div class="row">
+        <button id="tournament-play-btn">Play Selected (Quick)</button>
+        <button id="tournament-play-detailed-btn">Play Selected (Detailed)</button>
+        <button id="tournament-sim-all-btn" class="primary">Simulate All Remaining</button>
+      </div>
+      <div class="err" id="tournament-error"></div>
+      <h3 style="color:#f1c40f;font-size:13px">Fixtures — click a row to select it</h3>
+      <table><thead><tr><th>ID</th><th>Stage</th><th>Match</th><th>Result</th><th>Status</th></tr></thead>
+      <tbody id="tournament-fixtures-body"></tbody></table>
+      <div class="row" style="margin-top:10px">
+        <label>Table:</label><select id="tournament-group-select"></select>
+      </div>
+      <table><thead><tr><th>#</th><th>Team</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GF</th><th>GA</th><th>GD</th><th>Pts</th></tr></thead>
+      <tbody id="tournament-standings-body"></tbody></table>
+      <h3 style="color:#f1c40f;font-size:13px">Top Scorers</h3>
+      <table><thead><tr><th>Player</th><th>Team</th><th>Goals</th><th>Assists</th></tr></thead>
+      <tbody id="tournament-scorers-body"></tbody></table>
+    </div>
   </section>
 </main>
 <script>
@@ -195,6 +270,281 @@ function feedLine(text) {
   feed.prepend(div);
   while (feed.children.length > 40) feed.lastChild.remove();
 }
+async function postJson(path, payload) {
+  const resp = await fetch(path, {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(payload)});
+  const data = await resp.json().catch(() => ({}));
+  return { ok: resp.ok, data };
+}
+
+function managerById(state, id) { return (state.managers || []).find(m => m.manager_id === id); }
+function playerNameMap(state) {
+  const map = new Map();
+  for (const m of state.managers || []) for (const p of m.squad || []) map.set(p.player_id, p.name);
+  return map;
+}
+
+function renderStats(state) {
+  const tbody = document.getElementById("stats-body");
+  if (!tbody) return;
+  const rows = [...(state.managers || [])].sort((a, b) =>
+    ((b.stats || {}).squad_value_eur || 0) - ((a.stats || {}).squad_value_eur || 0));
+  tbody.innerHTML = rows.map(m => {
+    const s = m.stats || {};
+    const biggest = s.biggest_purchase ? `${esc(s.biggest_purchase[0])} ${eur(s.biggest_purchase[1])}` : "—";
+    const bargain = s.best_bargain ? `${esc(s.best_bargain[0])} (saved ${eur(s.best_bargain[3])})` : "—";
+    return `<tr><td>${esc(m.name)} (${esc(m.club_name)})</td><td>${eur(m.total_spent_eur)}</td>` +
+      `<td>${eur(m.budget_eur)}</td><td>${eur(s.squad_value_eur)}</td><td>${m.squad.length}</td>` +
+      `<td>${s.auctions_won || 0}</td><td>${s.bids_placed || 0}</td><td>${biggest}</td><td>${bargain}</td></tr>`;
+  }).join("");
+}
+
+// ---- Trading Centre ----
+let tradeCounterParent = null;
+
+function checkedValues(name) {
+  return [...document.querySelectorAll(`input[name="${name}"]:checked`)].map(i => i.value);
+}
+function cashEur(id) {
+  const raw = document.getElementById(id).value.trim();
+  if (!raw) return 0;
+  const v = parseFloat(raw);
+  return isNaN(v) ? 0 : Math.round(v * 1000000);
+}
+function updateTradeSummary() {
+  if (!lastState) return;
+  const names = playerNameMap(lastState);
+  const fromEl = document.getElementById("trade-to-select");
+  const you = managerById(lastState, lastState.your_manager_id);
+  const target = managerById(lastState, fromEl ? fromEl.value : "");
+  if (!you || !target) return;
+  const give = checkedValues("trade-give").map(id => names.get(id) || id).join(", ") || "—";
+  const want = checkedValues("trade-want").map(id => names.get(id) || id).join(", ") || "—";
+  document.getElementById("trade-summary").textContent =
+    `${you.name} gives: ${give} + €${document.getElementById("trade-give-cash").value || "0"}M ↔ ` +
+    `${target.name} gives: ${want} + €${document.getElementById("trade-receive-cash").value || "0"}M`;
+  document.getElementById("trade-counter-note").textContent =
+    tradeCounterParent ? `(counteroffer to ${tradeCounterParent} — adjust, then Send)` : "";
+}
+function playerCheckboxes(players, name) {
+  if (!players.length) return '<span class="muted">No players</span>';
+  return players.map(p =>
+    `<label style="display:block"><input type="checkbox" name="${name}" value="${esc(p.player_id)}" onchange="updateTradeSummary()"> ` +
+    `${esc(p.name)} — ${p.rating} ${esc(p.position)}</label>`).join("");
+}
+function renderTrading(state) {
+  const you = managerById(state, state.your_manager_id);
+  if (!you) return;
+  const toSel = document.getElementById("trade-to-select");
+  const sig = state.managers.map(m => m.manager_id).join(",");
+  const keepGive = new Set(checkedValues("trade-give"));
+  const keepWant = new Set(checkedValues("trade-want"));
+  if (toSel.dataset.sig !== sig) {
+    const current = toSel.value;
+    toSel.innerHTML = state.managers.filter(m => m.manager_id !== you.manager_id)
+      .map(m => `<option value="${esc(m.manager_id)}">${esc(m.name)} (${esc(m.club_name)})</option>`).join("");
+    toSel.dataset.sig = sig;
+    if (current && state.managers.some(m => m.manager_id === current && m.manager_id !== you.manager_id)) toSel.value = current;
+  }
+  const target = managerById(state, toSel.value) || state.managers.find(m => m.manager_id !== you.manager_id);
+  document.getElementById("trade-give-players").innerHTML = playerCheckboxes(you.squad, "trade-give");
+  document.getElementById("trade-want-players").innerHTML = playerCheckboxes(target ? target.squad : [], "trade-want");
+  document.querySelectorAll('input[name="trade-give"]').forEach(i => { if (keepGive.has(i.value)) i.checked = true; });
+  document.querySelectorAll('input[name="trade-want"]').forEach(i => { if (keepWant.has(i.value)) i.checked = true; });
+  updateTradeSummary();
+
+  const trades = state.trades || {proposals: [], history: []};
+  const names = playerNameMap(state);
+  const describe = (p) => {
+    const g = p.give_players.map(id => names.get(id) || id).join(", ") || "—";
+    const w = p.receive_players.map(id => names.get(id) || id).join(", ") || "—";
+    return `${p.proposal_id}: ${(managerById(state, p.from_manager_id) || {}).name || p.from_manager_id} gives [${g}] + ${eur(p.give_cash_eur)} ↔ wants [${w}] + ${eur(p.receive_cash_eur)} (${p.status})`;
+  };
+  const proposalsEl = document.getElementById("trade-proposals");
+  if (!trades.proposals.length) {
+    proposalsEl.innerHTML = '<div class="muted">No proposals yet.</div>';
+  } else {
+    proposalsEl.innerHTML = trades.proposals.map(p => {
+      let buttons = "";
+      if (p.status === "pending" && p.to_manager_id === you.manager_id)
+        buttons = `<button onclick="tradeAction('accept','${p.proposal_id}')">Accept</button> ` +
+                  `<button onclick="tradeAction('reject','${p.proposal_id}')">Reject</button> ` +
+                  `<button onclick="startCounter('${p.proposal_id}')">Counter</button>`;
+      else if (p.status === "pending" && p.from_manager_id === you.manager_id)
+        buttons = `<button onclick="tradeAction('cancel','${p.proposal_id}')">Cancel mine</button>`;
+      const toMgr = managerById(state, p.to_manager_id);
+      if (p.status === "pending" && toMgr && toMgr.kind === "ai")
+        buttons += ` <button onclick="tradeAction('ai_respond','${p.proposal_id}')">🤖 AI Responds</button>`;
+      return `<div>${esc(describe(p))} ${buttons}</div>`;
+    }).join("");
+  }
+  document.getElementById("trade-history").innerHTML = trades.history.length
+    ? trades.history.slice(-15).map(h => `<div>#${h.seq} ${esc(h.kind)} ${esc(h.proposal_id)} ${esc(h.detail || "")}</div>`).join("")
+    : '<div class="muted">No trades yet.</div>';
+}
+async function tradeAction(action, proposalId) {
+  const payload = {session_id: sessionId, action, proposal_id: proposalId};
+  const {ok, data} = await postJson("/api/trade", payload);
+  document.getElementById("trade-error").textContent = ok ? "" : (data.error || "Trade action failed.");
+  pollState();
+}
+function startCounter(proposalId) {
+  const proposal = ((lastState || {}).trades || {}).proposals?.find(p => p.proposal_id === proposalId);
+  if (!proposal || !lastState) return;
+  tradeCounterParent = proposalId;
+  document.getElementById("trade-to-select").value = proposal.from_manager_id;
+  renderTrading(lastState);
+  document.querySelectorAll('input[name="trade-give"]').forEach(i => { i.checked = proposal.receive_players.includes(i.value); });
+  document.querySelectorAll('input[name="trade-want"]').forEach(i => { i.checked = proposal.give_players.includes(i.value); });
+  document.getElementById("trade-give-cash").value = proposal.receive_cash_eur ? proposal.receive_cash_eur / 1000000 : "";
+  document.getElementById("trade-receive-cash").value = proposal.give_cash_eur ? proposal.give_cash_eur / 1000000 : "";
+  updateTradeSummary();
+  document.getElementById("trade-error").textContent = "";
+}
+async function sendTrade() {
+  const errEl = document.getElementById("trade-error");
+  const payload = {
+    session_id: sessionId, action: "propose",
+    to_manager_id: document.getElementById("trade-to-select").value,
+    give_players: checkedValues("trade-give"),
+    give_cash_eur: cashEur("trade-give-cash"),
+    receive_players: checkedValues("trade-want"),
+    receive_cash_eur: cashEur("trade-receive-cash"),
+    counter_parent_id: tradeCounterParent,
+  };
+  const {ok, data} = await postJson("/api/trade", payload);
+  if (!ok) { errEl.textContent = data.error || "Could not send proposal."; return; }
+  errEl.textContent = "";
+  tradeCounterParent = null;
+  document.getElementById("trade-give-cash").value = "";
+  document.getElementById("trade-receive-cash").value = "";
+  pollState();
+}
+function clearTradeForm() {
+  tradeCounterParent = null;
+  document.querySelectorAll('input[name="trade-give"], input[name="trade-want"]').forEach(i => { i.checked = false; });
+  document.getElementById("trade-give-cash").value = "";
+  document.getElementById("trade-receive-cash").value = "";
+  updateTradeSummary();
+}
+
+// ---- Tournament Hub ----
+let selectedFixtureId = null, xiSignature = "";
+
+function updateTournamentPitchPreview() {
+  if (!lastState) return;
+  const you = managerById(lastState, lastState.your_manager_id);
+  const formation = document.getElementById("tournament-formation-select").value;
+  const slots = formationSlots(formation).slice(0, 11);
+  const byId = new Map((you.squad || []).map(p => [p.player_id, p]));
+  const preview = [];
+  slots.forEach((slot, i) => {
+    const sel = document.getElementById(`tx-slot-${i}`);
+    const player = sel ? byId.get(sel.value) : null;
+    if (player) preview.push({...player, is_starting: true, formation_position: slot});
+  });
+  document.getElementById("tournament-pitch").textContent = renderPitchText(preview, formation);
+}
+function renderTournament(state) {
+  const t = state.tournament;
+  const you = managerById(state, state.your_manager_id);
+  document.getElementById("tournament-setup").style.display = t ? "none" : "block";
+  const eligEl = document.getElementById("tournament-eligibility");
+  if (!t) {
+    const incomplete = (state.managers || []).filter(m =>
+      m.squad.length < (state.settings || {}).squad_size ||
+      Object.values((m.stats || {}).positional_gaps || {}).some(n => n > 0));
+    eligEl.textContent = incomplete.length
+      ? "Squads not ready: " + incomplete.map(m => m.name).join(", ")
+      : "All squads complete ✔ — ready to create the tournament.";
+    document.getElementById("tournament-info").textContent = "No tournament yet.";
+    document.getElementById("tournament-xi-slots").innerHTML =
+      '<p class="muted">Create a tournament first, then pick your XI here.</p>';
+    document.getElementById("tournament-pitch").textContent = "";
+    ["tournament-fixtures-body", "tournament-standings-body", "tournament-scorers-body"].forEach(id => {
+      document.getElementById(id).innerHTML = "";
+    });
+    return;
+  }
+  const champion = t.champion_id ? managerById(state, t.champion_id) : null;
+  const playedCount = t.fixtures.filter(f => f.status === "played").length;
+  document.getElementById("tournament-info").textContent = champion
+    ? `🏆 Champion: ${champion.club_name} (${champion.name}) — tournament complete!`
+    : `${t.settings.format.replaceAll("_", " ")} — ${playedCount}/${t.fixtures.length} matches played`;
+
+  // Manual XI picker (rebuilt only when manager/formation/squad changes,
+  // so polling never resets an edit in progress).
+  const formation = document.getElementById("tournament-formation-select").value;
+  const sig = [you.manager_id, formation, you.squad.map(p => p.player_id).join(",")].join("|");
+  if (sig !== xiSignature) {
+    xiSignature = sig;
+    const slots = formationSlots(formation).slice(0, 11);
+    const visible = Math.min(slots.length, you.squad.length);
+    const myState = (t.states || {})[you.manager_id];
+    const chosen = (myState && myState.formation === formation)
+      ? myState.starting_xi
+      : assignSquadXI(you.squad, formation).assigned.map(p => p && p.player_id);
+    const options = you.squad.map(p =>
+      `<option value="${esc(p.player_id)}">${esc(p.name)} • ${p.rating} ${esc(p.position)}</option>`).join("");
+    let html = "";
+    for (let i = 0; i < visible; i++) {
+      html += `<div class="row"><label style="min-width:52px">${slots[i]}:</label>` +
+        `<select id="tx-slot-${i}" class="tx-slot-select" style="min-width:240px">${options}</select></div>`;
+    }
+    const slotsEl = document.getElementById("tournament-xi-slots");
+    slotsEl.innerHTML = html || '<p class="muted">No players in squad.</p>';
+    slotsEl.querySelectorAll(".tx-slot-select").forEach((sel, i) => {
+      if (chosen[i]) sel.value = chosen[i];
+      sel.onchange = updateTournamentPitchPreview;
+    });
+  }
+  updateTournamentPitchPreview();
+
+  document.getElementById("tournament-fixtures-body").innerHTML = t.fixtures.map(f => {
+    const home = managerById(state, f.home_id) || {}; const away = managerById(state, f.away_id) || {};
+    const result = f.status === "played" ? `${f.home_goals}-${f.away_goals}` : "vs";
+    const bg = f.fixture_id === selectedFixtureId ? ' style="background:#1d3a3f"' : "";
+    return `<tr style="cursor:pointer" onclick="selectFixture('${f.fixture_id}')"${bg}><td>${esc(f.fixture_id)}</td>` +
+      `<td>${esc(f.stage)}</td><td>${esc(home.club_name || f.home_id)} vs ${esc(away.club_name || f.away_id)}</td>` +
+      `<td>${result}</td><td>${esc(f.status)}</td></tr>`;
+  }).join("");
+
+  const groupSel = document.getElementById("tournament-group-select");
+  let standings = [];
+  if (t.settings.format === "groups_knockout") {
+    const letters = [...new Set(t.fixtures.filter(f => f.group).map(f => f.group))].sort();
+    const gsig = letters.join(",");
+    if (groupSel.dataset.sig !== gsig) {
+      groupSel.innerHTML = `<option value="">All Groups</option>` +
+        letters.map(x => `<option value="${x}">Group ${x}</option>`).join("");
+      groupSel.dataset.sig = gsig;
+    }
+    standings = groupSel.value ? (t.standings_by_group || {})[groupSel.value] || [] : [];
+  } else if (t.settings.format === "league") {
+    groupSel.innerHTML = '<option value="League">League</option>';
+    standings = t.standings || [];
+  } else {
+    groupSel.innerHTML = '<option value="">Knockout</option>';
+    standings = [];
+  }
+  document.getElementById("tournament-standings-body").innerHTML = standings.map(r =>
+    `<tr><td>${r.pos}</td><td>${esc(r.club_name)} (${esc(r.name)})</td><td>${r.P}</td><td>${r.W}</td>` +
+    `<td>${r.D}</td><td>${r.L}</td><td>${r.GF}</td><td>${r.GA}</td><td>${r.GD}</td><td><b>${r.Pts}</b></td></tr>`).join("");
+
+  document.getElementById("tournament-scorers-body").innerHTML = (t.top_scorers || []).map(s => {
+    const team = managerById(state, s.team_id) || {};
+    return `<tr><td>${esc(s.player_name)}</td><td>${esc(team.club_name || s.team_id)}</td><td>${s.goals}</td><td>${s.assists}</td></tr>`;
+  }).join("");
+}
+function selectFixture(id) {
+  selectedFixtureId = id;
+  if (lastState) renderTournament(lastState);
+}
+async function tournamentPost(payload) {
+  const {ok, data} = await postJson("/api/tournament", {session_id: sessionId, ...payload});
+  document.getElementById("tournament-error").textContent = ok ? "" : (data.error || "Action failed.");
+  pollState();
+}
+
 async function pollState() {
   if (!sessionId) return;
   try {
@@ -261,6 +611,9 @@ function render(state) {
   }).join("");
   lastState = state;
   renderSquadViewer(state);
+  renderStats(state);
+  renderTrading(state);
+  renderTournament(state);
 }
 
 function selectSquadManager(managerId) {
@@ -305,6 +658,13 @@ function assignSquadXI(squad, formation) {
   return { slots, assigned, bench: remaining.sort((a, b) => b.rating - a.rating) };
 }
 
+function formationSlots(formation) {
+  const slots = [];
+  for (const [pos, coords] of Object.entries(PITCH_POSITIONS[formation] || PITCH_POSITIONS["4-3-3"]))
+    coords.forEach(() => slots.push(pos));
+  return slots;
+}
+
 function renderPitchText(squad, formation) {
   const MID_X = Math.floor(PITCH_W / 2), MID_Y = Math.floor(PITCH_H / 2);
   const positions = PITCH_POSITIONS[formation] || PITCH_POSITIONS["4-3-3"];
@@ -326,7 +686,21 @@ function renderPitchText(squad, formation) {
   }
   for (let x = MID_X - 5; x <= MID_X + 5; x++) { field[0][x] = "█"; field[PITCH_H][x] = "█"; }
 
-  const { slots, assigned } = assignSquadXI(squad, formation);
+  let slots, assigned;
+  if (squad.some(p => p.is_starting && p.formation_position)) {
+    // Manual XI (tournament picker): players already carry their slots.
+    slots = formationSlots(formation).slice(0, 11);
+    assigned = squad.filter(p => p.is_starting).map(p => ({ player: p, slot: p.formation_position }));
+    assigned.forEach((a, i) => { a.slot = a.slot; });
+    const ordered = [];
+    slots.forEach(slot => {
+      const hit = assigned.find(a => a.slot === slot);
+      ordered.push(hit ? hit.player : null);
+    });
+    assigned = ordered;
+  } else {
+    ({ slots, assigned } = assignSquadXI(squad, formation));
+  }
   const counters = {};
   assigned.forEach((player, i) => {
     if (!player) return;
@@ -413,6 +787,34 @@ document.getElementById("create-btn").onclick = () => startSession("create");
 document.getElementById("match-btn").onclick = () => startSession("matchmaking");
 document.getElementById("join-btn").onclick = () => startSession("join");
 document.getElementById("squad-manager-select").onchange = e => selectSquadManager(e.target.value);
+document.getElementById("trade-to-select").onchange = () => { tradeCounterParent = null; renderTrading(lastState); };
+document.getElementById("trade-give-cash").addEventListener("input", updateTradeSummary);
+document.getElementById("trade-receive-cash").addEventListener("input", updateTradeSummary);
+document.getElementById("trade-send-btn").onclick = sendTrade;
+document.getElementById("trade-clear-btn").onclick = clearTradeForm;
+document.getElementById("trade-ai-offer-btn").onclick = () => tradeAction("ai_offer", null);
+document.getElementById("tournament-create-btn").onclick = () => tournamentPost({
+  action: "create",
+  format: document.getElementById("tournament-format-select").value,
+  double_round_robin: document.getElementById("tournament-rr-select").value === "double",
+});
+document.getElementById("tournament-formation-select").onchange = () => { xiSignature = ""; if (lastState) renderTournament(lastState); };
+document.getElementById("tournament-group-select").onchange = () => { if (lastState) renderTournament(lastState); };
+document.getElementById("tournament-save-xi-btn").onclick = () => {
+  const xi = [...document.querySelectorAll(".tx-slot-select")].map(s => s.value).filter(Boolean);
+  tournamentPost({action: "set_xi",
+                  formation: document.getElementById("tournament-formation-select").value,
+                  xi_player_ids: xi});
+};
+document.getElementById("tournament-play-btn").onclick = () => {
+  if (!selectedFixtureId) { document.getElementById("tournament-error").textContent = "Select a fixture row first."; return; }
+  tournamentPost({action: "play", fixture_id: selectedFixtureId, detailed: false});
+};
+document.getElementById("tournament-play-detailed-btn").onclick = () => {
+  if (!selectedFixtureId) { document.getElementById("tournament-error").textContent = "Select a fixture row first."; return; }
+  tournamentPost({action: "play", fixture_id: selectedFixtureId, detailed: true});
+};
+document.getElementById("tournament-sim-all-btn").onclick = () => tournamentPost({action: "sim_all"});
 document.getElementById("squad-formation-select").onchange = () => { if (lastState) renderSquadViewer(lastState); };
 document.getElementById("bid-btn").onclick = submitBid;
 document.getElementById("bid-amount").addEventListener("keydown", e => { if (e.key === "Enter") submitBid(); });

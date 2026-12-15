@@ -67,6 +67,12 @@ class BrowserAuctionWebTests(unittest.TestCase):
         self.assertIn("room-code", html)
         self.assertIn("squad-manager-select", html)
         self.assertIn("squad-groups", html)
+        self.assertIn("squad-pitch", html)
+        self.assertIn("squad-formation-select", html)
+        self.assertIn("PITCH_POSITIONS", html)
+        self.assertIn("trade-send-btn", html)
+        self.assertIn("tournament-create-btn", html)
+        self.assertIn("stats-body", html)
 
     def test_create_session_start_lot_and_bid(self):
         # Two web sessions (host + joined guest, no AI seats left) keep
@@ -133,6 +139,64 @@ class BrowserAuctionWebTests(unittest.TestCase):
                                    "name": "Lost", "club_name": "FC Lost"})
         self.assertEqual(status, 400)
         self.assertIn("No room", data["error"])
+
+    def _give_player(self, code, manager_id, player):
+        engine = self.app.internal.rooms[code].engine
+        player.status = "sold"
+        player.sold_to_manager_id = manager_id
+        engine.manager(manager_id).squad.append(player)
+        return engine
+
+    def test_trade_flow_via_http(self):
+        host = self._session()
+        guest = self._session(mode="join", code=host["room_code"], name="Web Guest")
+        engine = self._give_player(host["room_code"], host["manager_id"],
+                                   self.app.internal.rooms[host["room_code"]].engine.pool.players[0])
+        pid = engine.pool.players[0].player_id
+
+        status, data = http_json("POST", self.base + "/api/trade", {
+            "session_id": guest["session_id"], "action": "propose",
+            "to_manager_id": host["manager_id"], "give_cash_eur": 15_000_000,
+            "receive_players": [pid]})
+        self.assertEqual(status, 200, data)
+        state = self._state(host["session_id"])["state"]
+        proposals = state["trades"]["proposals"]
+        self.assertEqual(len(proposals), 1)
+        self.assertEqual(proposals[0]["status"], "pending")
+
+        status, data = http_json("POST", self.base + "/api/trade", {
+            "session_id": host["session_id"], "action": "accept",
+            "proposal_id": proposals[0]["proposal_id"]})
+        self.assertEqual(status, 200, data)
+        state = self._state(guest["session_id"])["state"]
+        self.assertEqual(state["trades"]["proposals"][0]["status"], "accepted")
+        guest_mgr = next(m for m in state["managers"] if m["manager_id"] == guest["manager_id"])
+        self.assertIn(pid, [p["player_id"] for p in guest_mgr["squad"]])
+
+    def test_tournament_via_http(self):
+        host = self._session()
+        guest = self._session(mode="join", code=host["room_code"], name="Web Guest")
+        code = host["room_code"]
+        engine = self.app.internal.rooms[code].engine
+        pool = list(engine.pool.players)
+        for mgr, players in ((host["manager_id"], pool[:2]), (guest["manager_id"], pool[2:4])):
+            for p in players:
+                self._give_player(code, mgr, p)
+
+        status, data = http_json("POST", self.base + "/api/tournament", {
+            "session_id": host["session_id"], "action": "create",
+            "format": "league", "double_round_robin": True})
+        self.assertEqual(status, 200, data)
+        state = self._state(host["session_id"])["state"]
+        self.assertIsNotNone(state["tournament"])
+        self.assertEqual(len(state["tournament"]["fixtures"]), 2)
+
+        status, data = http_json("POST", self.base + "/api/tournament", {
+            "session_id": host["session_id"], "action": "sim_all"})
+        self.assertEqual(status, 200, data)
+        state = self._state(guest["session_id"])["state"]
+        self.assertTrue(all(f["status"] == "played" for f in state["tournament"]["fixtures"]))
+        self.assertIsNotNone(state["tournament"]["champion_id"])
 
     def test_unknown_session_state_404(self):
         status, _data = http_json("GET", self.base + "/api/state?session_id=nope")
