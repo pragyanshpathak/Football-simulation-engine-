@@ -67,6 +67,7 @@ class BrowserAuctionWebTests(unittest.TestCase):
         self.assertIn("room-code", html)
         self.assertIn("squad-manager-select", html)
         self.assertIn("squad-groups", html)
+        self.assertIn('value="2" selected>2 — you + 1 seat', html)
         self.assertIn("squad-pitch", html)
         self.assertIn("squad-formation-select", html)
         self.assertIn("PITCH_POSITIONS", html)

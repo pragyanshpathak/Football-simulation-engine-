@@ -71,8 +71,17 @@
       </select>
     </div>
     <div class="row">
-      <label>Total managers</label>
-      <select id="lobby-total"><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select>
+      <label>Total managers (incl. AI seats)</label>
+      <select id="lobby-total">
+        <option value="2" selected>2 — you + 1 seat</option>
+        <option value="3">3 — you + 2 seats</option>
+        <option value="4">4 — you + 3 seats</option>
+        <option value="5">5 — you + 4 seats</option>
+        <option value="6">6 — you + 5 seats</option>
+        <option value="7">7 — you + 6 seats</option>
+        <option value="8">8 — you + 7 seats</option>
+      </select>
+      <span class="muted">Empty seats are filled by AI — a friend joining takes over an AI seat. Choose this BEFORE creating the room.</span>
       <label>Style</label>
       <select id="lobby-format"><option value="free" selected>Free bidding</option><option value="turn">Turn by turn</option></select>
       <label>Budget €M</label><input id="lobby-budget" type="number" value="250">

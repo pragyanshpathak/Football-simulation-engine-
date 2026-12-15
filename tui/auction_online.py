@@ -75,8 +75,8 @@ class AuctionOnlineMenuScreen(Screen):
                     yield Select([(c, c) for c in COLOURS], value="red",
                                  id="ao-colour", allow_blank=False, classes="au-sel-colour")
                 with Horizontal(classes="toolbar"):
-                    yield Label("Total managers:")
-                    yield Select([(str(i), str(i)) for i in range(2, 9)], value="4",
+                    yield Label("Total managers (incl. AI seats):")
+                    yield Select([(str(i), str(i)) for i in range(2, 9)], value="2",
                                  id="ao-total", allow_blank=False, classes="au-sel-kind")
                     yield Label("Style:")
                     yield Select([("Free bidding", FORMAT_FREE), ("Turn by turn", FORMAT_TURN)],
