@@ -1,10 +1,13 @@
 import threading
+import pickle
 import random
+import socket
 import time
 import json
 import os
 import shutil
 import sys
+from datetime import datetime
 
 def _configure_console_encoding():
     for stream in (sys.stdout, sys.stderr):
@@ -14,22 +17,11 @@ def _configure_console_encoding():
         except Exception:
             pass
 
-from real_squads import real_squads
 from manager_mode_career_3 import main as manager_mode_main
 
 
-player1 = None
-player2 = None
-career_log_p1 = []
-career_log_p2 = []
 
 # At top of your file
-premier_league_teams = [
-    "Arsenal", "Manchester City", "Liverpool", "Chelsea", "Manchester United",
-    "Tottenham", "Newcastle", "Brighton", "Aston Villa", "West Ham",
-    "Brentford", "Crystal Palace", "Fulham", "Wolves", "Everton",
-    "Bournemouth", "Nottingham Forest", "Burnley", "Sheffield United", "Luton Town"
-]
 
 
 positions = ['Defender', 'Midfielder', 'Forward']
@@ -68,11 +60,8 @@ clubs = [
     "Famalicao", "Gil Vicente", "Maritimo", "Moreirense", "Portimonense", 
     "Porto", "Rio Ave", "Santa Clara", "Sporting CP", "Vizela", "Vitoria SC"
 ]
-club_color= "Blue"
 nations = ['Brazil', 'England', 'Germany', 'Argentina', 'France', 'Spain', 'Portugal', 'Netherlands', 'Italy', 'Belgium','Pakistan','India']
-nation_Color="Yellow"
 idols = ['Lionel Messi', 'Cristiano Ronaldo', 'Neymar Jr.', 'Kylian Mbappe', 'Kevin De Bruyne', 'Mohamed Salah','Sunil Chettri']
-idols_color="Cyan"
 
 background_stories = [
     "Grew up playing street football and dreaming big.",
@@ -139,8 +128,6 @@ drama_events = [
     "Signed a major sponsorship deal!"
 ]
 
-import time
-
 def print_ai_summaries(ai_rivals):
     print("\n🏛️ AI Career Summaries:")
     for ai in ai_rivals:
@@ -166,18 +153,6 @@ def delay_print(text, delay=0.03, color=""):
 
 
 
-def display_stat_bars(skill, fame):
-    max_width = 50
-    skill_bar_length = int((skill / 100) * max_width)
-    fame_bar_length = int((fame / 100) * max_width)
-
-    skill_bar = '█' * skill_bar_length + '-' * (max_width - skill_bar_length)
-    fame_bar = '█' * fame_bar_length + '-' * (max_width - fame_bar_length)
-
-    print("\n+---------------------------- Player Stats ----------------------------+")
-    print(f"| Skill: [{skill:>3}] | {skill_bar} |")
-    print(f"| Fame : [{fame:>3}] | {fame_bar} |")
-    print("+------------------------------------------------------------------------+")
 
 def display_player_ratings(player):
     overall = round((player.pace + player.dribbling + player.shooting +
@@ -204,19 +179,6 @@ def display_player_ratings(player):
     print("-"*80)
     print(f"| {'OVERALL: '+str(overall):^76} |")
     print("="*80)
-def display_player_stats(player):
-    print("\n" + "-"*40)
-    print(f"| PLAYER STATS - {player.name:<26}|")
-    print(f"| Club       : {player.club:<24}|")
-    print(f"| Position   : {player.position:<24}|")
-    print(f"| Nation     : {player.nation:<24}|")
-    print(f"| Matches    : {player.matches:<24}|")
-    print(f"| Goals      : {player.goals:<24}|")
-    print(f"| Assists    : {player.assists:<24}|")
-    print(f"| Fame       : {player.fame:<24}|")
-    print(f"| Skill      : {player.skill:<24}|")
-    print("-"*40)
-    display_player_ratings(player)
 
 def generate_news(player):
     events = [
@@ -424,7 +386,6 @@ class Player:
         self.passing = random.randint(40, 60)
         self.defense = 0
         self.init_ratings()
-        self.specialization = None
 
 
 
@@ -465,16 +426,6 @@ class Player:
 
 
 
-    def check_milestones(self):
-        if self.goals > 0 and not self.milestones['first_goal']:
-            self.milestones['first_goal'] = True
-            self.achievements.append(f"First goal scored at age {self.age}")
-            delay_print(f"\U0001F31F Milestone: {self.name} scored their first professional goal!", color="yellow")
-
-        if self.assists > 0 and not self.milestones['first_assist']:
-            self.milestones['first_assist'] = True
-            self.achievements.append(f"First assist at age {self.age}")
-            delay_print(f"\U0001F31F Milestone: {self.name} made their first professional assist!", color="yellow")
 
     def improve_stats(self, choice):
         if choice == '1':  # Technical
@@ -602,31 +553,6 @@ class Player:
 
         return None
 
-    def display_trophies(self):
-        if not self.trophy_cabinet:
-            print(f"\n{self.name} hasn't won any trophies yet.")
-            return
-
-        print(f"\n\U0001F3C6 {self.name}'s Trophy Cabinet \U0001F3C6")
-        trophy_counts = {}
-        for trophy in self.trophy_cabinet:
-            trophy_counts[trophy] = trophy_counts.get(trophy, 0) + 1
-
-        sorted_trophies = sorted(
-            trophy_counts.items(),
-            key=lambda x: next(t['prestige'] for t in trophies if t['name'] == x[0]),
-            reverse=True
-        )
-
-        for trophy, count in sorted_trophies:
-            trophy_info = next(t for t in trophies if t['name'] == trophy)
-            print(f"- {trophy}: {count} time{'s' if count > 1 else ''} (Prestige: {trophy_info['prestige']})")
-
-        total_prestige = sum(
-            next(t['prestige'] for t in trophies if t['name'] == trophy) * count
-            for trophy, count in trophy_counts.items()
-        )
-        print(f"\nTotal Career Prestige: {total_prestige}")
 
     @classmethod
     def from_dict(cls, data):
@@ -741,91 +667,7 @@ def player_chat(player1, player2):
         print(f"{player1.name}: ... (No reply)")
 
 
-def football_quiz(player):
-    questions = [
-        {
-            "question": "Which country has won the most FIFA World Cups?",
-            "options": ["1. Germany", "2. Argentina", "3. Brazil", "4. Italy"],
-            "answer": "3"
-        },
-        {
-            "question": "Who holds the record for the most Ballon d'Or awards?",
-            "options": ["1. Cristiano Ronaldo", "2. Lionel Messi", "3. Luka Modric", "4. Zinedine Zidane"],
-            "answer": "2"
-        },
-        {
-            "question": "Which club has the most UEFA Champions League titles?",
-            "options": ["1. Bayern Munich", "2. Barcelona", "3. Real Madrid", "4. Liverpool"],
-            "answer": "3"
-        },
-        {
-            "question": "Which team completed an 'Invincible' season in the Premier League?",
-            "options": ["1. Chelsea", "2. Manchester United", "3. Arsenal", "4. Liverpool"],
-            "answer": "3"
-        },
-        {
-            "question": "Who scored the infamous 'Hand of God' goal?",
-            "options": ["1. Pelé", "2. Maradona", "3. Messi", "4. Ronaldinho"],
-            "answer": "2"
-        },
-        {
-            "question": "Which player has the most international goals?",
-            "options": ["1. Cristiano Ronaldo", "2. Ali Daei", "3. Messi", "4. Neymar"],
-            "answer": "1"
-        },
-        {
-            "question": "Which country hosted the 2022 FIFA World Cup?",
-            "options": ["1. Russia", "2. Qatar", "3. USA", "4. Brazil"],
-            "answer": "2"
-        },
-        {
-            "question": "Which manager has won the most UEFA Champions Leagues?",
-            "options": ["1. Zinedine Zidane", "2. Carlo Ancelotti", "3. Pep Guardiola", "4. Jose Mourinho"],
-            "answer": "2"
-        }
-    ]
 
-    import random
-    random.shuffle(questions)
-    score = 0
-
-    delay_print("\n🧠 End-of-Season Football Quiz Time!", color="magenta")
-
-    for q in questions[:3]:
-        print("\n" + q["question"])
-        for opt in q["options"]:
-            print(opt)
-        answer = input("Your answer (1-4): ").strip()
-        if answer == q["answer"]:
-            delay_print("✅ Correct! Fame +3", color="green")
-            player.fame += 3
-            score += 1
-        else:
-            delay_print("❌ Incorrect.", color="red")
-
-    delay_print(f"\n📊 You got {score}/3 correct.", color="cyan")
-
-def fan_event(player):
-    events = [
-        f"A young fan named their dog after {player.name} 🐶",
-        f"{player.name} goes viral on social media for an epic goal! 📱",
-        f"{player.name} signs a major sponsorship deal with Nike 👟",
-        f"Fans unveil a giant banner of {player.name} in the stadium 🏟️",
-        f"{player.name} gets featured on a football video game cover 🎮",
-        f"{player.name} surprises a kid in hospital – fans adore it ❤️",
-        f"{player.name} trends worldwide on Twitter after a goal 🌍",
-        f"{player.name} gets a fan chant sung in their honor 🎶",
-        f"Legendary player {player.idol} praises {player.name} publicly! 🙌",
-        f"{player.name}'s jersey becomes the top-selling kit this season 🛍️"
-    ]
-
-    outcome = random.choice(events)
-    fame_boost = random.randint(1, 4)
-
-    delay_print(f"\n🎤 FAN INTERACTION EVENT:\n{outcome}", color="cyan")
-    delay_print(f"📈 Fame increased by {fame_boost}!", color="yellow")
-
-    player.fame += fame_boost
 
 
 
@@ -923,11 +765,6 @@ def simulate_season(player):
 
 
 
-import json
-import os
-
-from datetime import datetime
-
 def save_game(player1, player2, log1, log2, filename=None):
     prompted = filename is None
     if prompted:
@@ -1015,14 +852,11 @@ def auto_save_log(player, career_log):
     except Exception as e:
         print(f"❌ Failed to auto-save {player.name}'s log: {e}")
 
-import json
 
 
 
 
 
-import socket
-import pickle
 
 def host_game(player1):
     HOST = '0.0.0.0'
@@ -1069,100 +903,9 @@ def join_game(ip=None):
 
     
 
-def multiplayer_loop_host(conn, player1, player2, log1, log2):
-    while True:
-        delay_print("🔁 Simulating next season (host)...")
-        simulate_season(player1)
-
-        conn.sendall(pickle.dumps(player1.to_dict()))
-        data = conn.recv(4096)
-        player2.__dict__.update(pickle.loads(data))
-
-        show_rivalry(player1, player2)
-
-        log1.append({
-            "age": player1.age,
-            "goals": player1.goals,
-            "assists": player1.assists,
-            "skill": player1.skill,
-            "fame": player1.fame,
-            "club": player1.club
-        })
-
-        log2.append({
-            "age": player2.age,
-            "goals": player2.goals,
-            "assists": player2.assists,
-            "skill": player2.skill,
-            "fame": player2.fame,
-            "club": player2.club
-        })
-
-        save_game(player1, player2, log1, log2)
-
-        if player1.age >= 40 or player2.age >= 40:
-            delay_print("🏁 Career ended.")
-            break
-
-        cont = input("Continue to next season? (y/n): ").strip().lower()
-        if cont != 'y':
-            break
-        # After show_rivalry(...) and log appending
-        msg = input("💬 Send a message to your rival: ").strip()
-        conn.sendall(msg.encode())
-
-        reply = conn.recv(1024).decode()
-        delay_print(f"📨 {player2.name} says: {reply}", color="cyan")
 
 
 
-def multiplayer_loop_client(client, player1, player2, log1, log2):
-    while True:
-        delay_print("⏳ Waiting for host's season results...")
-        data = client.recv(4096)
-        player1.__dict__.update(pickle.loads(data))
-
-        delay_print("🕹️ Simulating your season...")
-        simulate_season(player2)
-
-        client.sendall(pickle.dumps(player2.to_dict()))
-        show_rivalry(player1, player2)
-
-        # In client loop
-        msg = client.recv(1024).decode()
-        delay_print(f"📨 {player1.name} says: {msg}", color="cyan")
-
-        reply = input("💬 Reply to your rival: ").strip()
-        client.sendall(reply.encode())
-
-
-        log1.append({
-            "age": player1.age,
-            "goals": player1.goals,
-            "assists": player1.assists,
-            "skill": player1.skill,
-            "fame": player1.fame,
-            "club": player1.club
-        })
-
-        log2.append({
-            "age": player2.age,
-            "goals": player2.goals,
-            "assists": player2.assists,
-            "skill": player2.skill,
-            "fame": player2.fame,
-            "club": player2.club
-        })
-
-        save_game(player1, player2, log1, log2)
-
-        if player1.age >= 40 or player2.age >= 40:
-            delay_print("🏁 Career ended.")
-            break
-
-        cont = input("Continue to next season? (y/n): ").strip().lower()
-        if cont != 'y':
-            break
 
 
 
@@ -1266,17 +1009,6 @@ def display_logo():
     else:
         print("\n⚽ FOOTBALL GAME")
 
-def start_lan_broadcast(port=9999):
-    def broadcast():
-        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-        msg = b"FOOTBALL_HOST_AVAILABLE"
-        while True:
-            sock.sendto(msg, ("<broadcast>", 54545))
-            time.sleep(2)
-
-    thread = threading.Thread(target=broadcast, daemon=True)
-    thread.start()
 
 def display_start_screen():
     display_logo()
@@ -1294,39 +1026,6 @@ def display_start_screen():
     print("4. Manager Mode")
     print("═" * 70)
 
-def display_game_menu():
-    print("\n" + "═" * 70)
-    print("🎮 FOOTBALL CAREER SIMULATOR".center(70))
-    print("═" * 70)
-    
-    # Career Mode Options
-    print("\n📊 CAREER MODE")
-    print("─" * 70)
-    print("1. Simulate Next Season")
-    print("2. View Player 1 Stats")
-    print("3. View Player 2 Stats")
-    
-    # Match Options
-    print("\n⚽ MATCH OPTIONS")
-    print("─" * 70)
-    print("4. Play Random Match")
-    print("5. Head-to-Head Match")
-    
-    # Game Modes
-    print("\n🌟 GAME MODES")
-    print("─" * 70)
-   
-    print("7. Multiplayer Mode")
-    print("8. Premier League Season Simulation")
-    
-    # Save/Load Options
-    print("\n💾 SAVE OPTIONS")
-    print("─" * 70)
-    print("9.  Save Game")
-    print("10. Load Game")
-    print("11. Return to Main Menu")
-    print("12. Quit Game")
-    print("═" * 70)
 
 def main_game_loop():
     player1 = None

@@ -24,11 +24,9 @@ py-modules = [
     "stadiums",
     "stadium_components",
     "colors",
-    "career_calendar",
     "host",
     "join",
     "tui_app",
-    "stage1_manager_patch",
 ]
 packages = ["tui", "auction"]
 

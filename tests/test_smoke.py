@@ -11,7 +11,6 @@ class SmokeTests(unittest.TestCase):
             "colors.py",
             "stadium_components.py",
             "stadiums.py",
-            "career_calendar.py",
             "football.py",
             "manager_mode_career_3.py",
             "host.py",
@@ -48,15 +47,6 @@ class SmokeTests(unittest.TestCase):
 
         self.assertEqual(mm.normalize_team_name("Manchester United"), "Man Utd")
         self.assertEqual(mm.normalize_team_name("Tottenham Hotspur"), "Spurs")
-
-    def test_career_calendar_round_robin(self):
-        import career_calendar
-
-        teams = ["Alpha FC", "Beta FC", "Gamma FC", "Delta FC"]
-        state = career_calendar.init_calendar_state(teams, "Test League", "Alpha FC", 2026)
-        self.assertEqual(len(state["fixtures"]), 12)
-        self.assertEqual(len(state["standings"]), 4)
-
 
 if __name__ == "__main__":
     unittest.main()

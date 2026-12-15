@@ -16,7 +16,7 @@ class Colors:
     
     BRIGHT_BLACK = '\033[90m'
     BRIGHT_RED = '\033[91m'
-    BRIGHT_GREEN = '\032[92m'
+    BRIGHT_GREEN = '\033[92m'
     BRIGHT_YELLOW = '\033[93m'
     BRIGHT_BLUE = '\033[94m'
     BRIGHT_MAGENTA = '\033[95m'

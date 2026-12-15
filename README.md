@@ -125,8 +125,6 @@ python join.py   # joining machine (same local network)
 | `stadium_components.py` | Modular `Stand`, `Roof`, `Lighting`, and `Scoreboard` classes |
 | `colors.py` | ANSI terminal color constants |
 | `host.py` / `join.py` | Standalone LAN multiplayer entrypoints |
-| `career_calendar.py` | Standalone calendar/standings utilities |
-| `stage1_manager_patch.py` | Legacy patch reference snippet for calendar integration |
 | `assets/` | Game logo and icon assets |
 | `tests/` | Smoke tests, Textual pilot tests, and auction tests (pool/engine/AI/trading/tournament/save/network/web) |
 

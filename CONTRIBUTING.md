@@ -13,7 +13,7 @@ Contributions are welcome! To contribute to this repository:
    ```
 3. **Make your changes** and verify everything compiles and passes tests:
    ```bash
-   python -m py_compile football.py manager_mode_career_3.py stadiums.py stadium_components.py career_calendar.py colors.py host.py join.py
+   python -m py_compile football.py manager_mode_career_3.py stadiums.py stadium_components.py colors.py host.py join.py
    python -m unittest discover -s tests -v
    ```
 4. **Commit and push** your branch:
