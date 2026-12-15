@@ -309,6 +309,64 @@ def predict_match(home_players, away_players, home_formation="4-3-3",
     )
 
 
+def _poisson_sample(lam: float, rng) -> int:
+    """Sample from Poisson(lam) (Knuth; lam is small here)."""
+    if lam <= 0:
+        return 0
+    limit = math.exp(-lam)
+    k = 0
+    p = 1.0
+    while True:
+        k += 1
+        p *= rng.random()
+        if p <= limit:
+            return k - 1
+
+
+def sample_quick_score(home_players, away_players, home_formation="4-3-3",
+                       away_formation="4-3-3", rng=None):
+    """Fast scoreline sampled from the prediction model's xG lambdas.
+
+    Used for mass simulations (full-season sims, AI fixtures) where the
+    minute-by-minute detailed loop would be too slow, while staying
+    statistically consistent with the detailed engine: same XI-based
+    line ratings, same home advantage, same Poisson outcome model.
+    Returns ``(home_goals, away_goals, prediction)``.
+    """
+    r = rng if rng is not None else random
+    prediction = predict_match(home_players, away_players, home_formation, away_formation)
+    return (_poisson_sample(prediction.home_xg, r),
+            _poisson_sample(prediction.away_xg, r), prediction)
+
+
+def _get(player, key, default=None):
+    if isinstance(player, dict):
+        return player.get(key, default)
+    return getattr(player, key, default)
+
+
+def pick_scorers(players, goals: int, rng=None) -> list[dict]:
+    """Sample goalscorers (with minutes) for ``goals`` team goals.
+
+    Weighted by rating^2 x position factor over the starting XI --
+    mirrors the detailed engine's shooter selection, so season
+    summaries list plausible scorers for quick-simmed matches.
+    """
+    if goals <= 0:
+        return []
+    r = rng if rng is not None else random
+    xi = resolve_starting_xi(list(players), "4-3-3")
+    if not xi:
+        return []
+    scored = []
+    for _ in range(goals):
+        weights = [(float(_get(p, "rating", 70)) ** 2) * _SHOOTER_FACTOR.get(_get(p, "position", "CM"), 0.6)
+                   for p in xi]
+        scorer = r.choices(xi, weights=weights, k=1)[0]
+        scored.append({"name": _get(scorer, "name", "Unknown"), "minute": r.randint(1, 90)})
+    return sorted(scored, key=lambda s: s["minute"])
+
+
 def find_squad(real_squads: dict, team_name: str) -> list[dict]:
     """First squad list for ``team_name`` across all leagues (engine lookup)."""
     for clubs in real_squads.values():

@@ -372,7 +372,9 @@ class MatchReportModal(ModalScreen[None]):
 
 
 class SeasonSummaryModal(ModalScreen[None]):
-    """Full-season simulation summary: standings, competitions, growth, next season."""
+    """Structured season-complete summary: final position banner,
+    standings table (managed club highlighted), your results with
+    scorers, competition winners and player growth."""
 
     BINDINGS = [("escape", "close", "Close")]
 
@@ -380,43 +382,89 @@ class SeasonSummaryModal(ModalScreen[None]):
         super().__init__()
         self.summary = summary
 
+    @staticmethod
+    def _ordinal(n: int) -> str:
+        if 10 <= n % 100 <= 20:
+            suffix = "th"
+        else:
+            suffix = {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+        return f"{n}{suffix}"
+
     def compose(self) -> ComposeResult:
         s = self.summary
+        final_row = s.get("final_row") or {}
+        pos = s.get("final_position")
+        prev = s.get("previous_position")
+        movement = ""
+        if prev and pos:
+            if pos < prev:
+                movement = f"  ▲ up {prev - pos} from {self._ordinal(prev)}"
+            elif pos > prev:
+                movement = f"  ▼ down {pos - prev} from {self._ordinal(prev)}"
+            else:
+                movement = f"  (same as {self._ordinal(prev)} last time)"
+        header_lines = [f"🏆 Finished {self._ordinal(pos) if pos else '—'}{movement}"]
+        if final_row:
+            header_lines.append(
+                f"{final_row.get('Pts', '?')} pts • {final_row.get('W', '?')}W "
+                f"{final_row.get('D', '?')}D {final_row.get('L', '?')}L • "
+                f"GF {final_row.get('GF', '?')} GA {final_row.get('GA', '?')}")
+        header_lines.append(f"Simulated {s.get('simulated', 0)} remaining fixtures with the match engine")
+        if s.get("cup_winners", {}).get("Domestic Cup"):
+            header_lines.append(f"🏆 Domestic Cup: {s['cup_winners']['Domestic Cup']}")
+        if s.get("ucl_champion"):
+            header_lines.append(f"🏆 Champions League: {s['ucl_champion']}")
+        header_lines.append(
+            f"Next season ({s.get('new_season', '?')}) starts with "
+            f"{s.get('new_fixture_count', '?')} fixtures ready.")
+
         with Vertical(classes="modal-overlay"):
-            with Vertical(classes="modal-dialog"):
-                yield Label(f"Season simulated - {s['simulated']} fixtures", classes="modal-title")
-                yield RichLog(id="ss-log", markup=False)
+            with VerticalScroll(classes="modal-dialog"):
+                yield Label(
+                    f"📊 Season Complete — {s.get('managed_team', '')}", classes="modal-title")
+                yield Static("\n".join(header_lines), classes="stat-banner", id="ss-info")
+                yield Label("Final standings", classes="modal-title")
+                yield DataTable(id="ss-table")
+                yield Label("Your results in this simulation", classes="modal-title")
+                yield Static(self._results_text(), classes="auction-info")
+                if s.get("competition_lines"):
+                    yield Label("Competitions", classes="modal-title")
+                    yield Static("\n".join(s["competition_lines"]), classes="auction-info")
+                yield Label("Player growth", classes="modal-title")
+                yield Static("\n".join(s.get("growth_lines") or ["No growth recorded."]),
+                             classes="auction-info")
                 yield Button("Continue", variant="success", id="ss-close")
 
+    def _results_text(self) -> str:
+        detailed = self.summary.get("managed_results_detailed") or []
+        if detailed:
+            icons = {"W": "✅", "D": "➖", "L": "❌"}
+            lines = []
+            for d in detailed:
+                scorer_text = ""
+                if d.get("scorers"):
+                    scorer_text = "  ⚽ " + ", ".join(
+                        f"{sc['name']} {sc['minute']}'" for sc in d["scorers"])
+                lines.append(
+                    f"{icons.get(d['result'], '•')} {d['score_for']}-{d['score_against']} "
+                    f"vs {d['opponent']} ({d['competition']}){scorer_text}")
+            return "\n".join(lines)
+        legacy = self.summary.get("managed_results") or []
+        return "\n".join(legacy) if legacy else "No matches were simulated."
+
     def on_mount(self) -> None:
-        s = self.summary
-        log = self.query_one("#ss-log", RichLog)
-        log.write(f"Finished {s['final_position']} in the league" + (f" (was {s['previous_position']} when the sim started)." if s["previous_position"] else "."))
-        if s["cup_winners"].get("Domestic Cup"):
-            log.write(f"Domestic Cup winner: {s['cup_winners']['Domestic Cup']}")
-        if s["ucl_champion"]:
-            log.write(f"Champions League winner: {s['ucl_champion']}")
-        if s["managed_results"]:
-            log.write("")
-            log.write("Your recent results:")
-            for line in s["managed_results"]:
-                log.write(f"  {line}")
-        if s["competition_lines"]:
-            log.write("")
-            log.write("Competitions:")
-            for line in s["competition_lines"]:
-                log.write(line)
-        log.write("")
-        log.write("Final table:")
-        for line in s["table_lines"]:
-            log.write(line)
-        if s["growth_lines"]:
-            log.write("")
-            log.write("Player growth:")
-            for line in s["growth_lines"]:
-                log.write(line)
-        log.write("")
-        log.write(f"New season: {s['new_season']} ({s['new_fixture_count']} fixtures). Table reset.")
+        table = self.query_one("#ss-table", DataTable)
+        table.add_columns("#", "Team", "P", "W", "D", "L", "GF", "GA", "GD", "Pts")
+        managed = self.summary.get("managed_team")
+        for pos, (club, stats) in enumerate(self.summary.get("final_table") or [], 1):
+            gd = (stats.get("GF", 0) or 0) - (stats.get("GA", 0) or 0)
+            table.add_row(
+                str(pos), f"{club} ★" if club == managed else club,
+                str(stats.get("P", "?")), str(stats.get("W", "?")),
+                str(stats.get("D", "?")), str(stats.get("L", "?")),
+                str(stats.get("GF", "?")), str(stats.get("GA", "?")),
+                f"{gd:+d}" if isinstance(gd, int) else str(gd),
+                str(stats.get("Pts", "?")))
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         self.dismiss(None)

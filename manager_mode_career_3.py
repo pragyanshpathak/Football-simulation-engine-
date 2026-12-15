@@ -2935,10 +2935,19 @@ def _career_sim_fixture(state, fixture, detailed=False):
     if detailed and state["managed_team"] in (home, away):
         hg, ag = simulate_detailed_match(home, away, managed_team=state["managed_team"])
     else:
-        hs, ass = _career_team_strength(home), _career_team_strength(away)
-        diff = (hs - ass) / 45.0
-        hg = max(0, min(6, int(random.gauss(1.35 + diff + 0.20, 1.0))))
-        ag = max(0, min(6, int(random.gauss(1.15 - diff, 1.0))))
+        # Quick scorelines now come from the new engine's calibrated
+        # Poisson xG model (same XI line ratings as detailed matches),
+        # falling back to the legacy Gaussian if a squad lookup fails.
+        try:
+            from match_engine import find_squad, sample_quick_score
+
+            hg, ag, _pred = sample_quick_score(
+                find_squad(real_squads, home), find_squad(real_squads, away))
+        except Exception:
+            hs, ass = _career_team_strength(home), _career_team_strength(away)
+            diff = (hs - ass) / 45.0
+            hg = max(0, min(6, int(random.gauss(1.35 + diff + 0.20, 1.0))))
+            ag = max(0, min(6, int(random.gauss(1.15 - diff, 1.0))))
     if fixture.get("knockout") and hg == ag:
         # A tied knockout match is settled after extra time/penalties.
         if random.random() < 0.5:

@@ -13,6 +13,7 @@ from tui.manager_career import (
     MatchDecisionModal,
     MatchPreviewModal,
     MatchReportModal,
+    SeasonSummaryModal,
 )
 from tui.player_career import PlayerCareerScreen, PlayerCareerSetupScreen, QuickMatchScreen
 
@@ -74,6 +75,29 @@ class TextualPilotTests(unittest.IsolatedAsyncioTestCase):
                       if f["status"] == "played" and dash.managed_team in (f["home"], f["away"])]
             self.assertTrue(played)
             app.screen.query_one("#mr-close", Button).press()
+            await pilot.pause()
+            self.assertIsInstance(app.screen, ManagerDashboardScreen)
+
+    async def test_simulate_season_summary_modal(self):
+        app = FootballApp()
+        async with app.run_test(size=(140, 50)) as pilot:
+            await pilot.pause()
+            await pilot.click("#menu-manager")
+            await pilot.pause()
+            await pilot.click("#mm-start-btn")
+            await pilot.pause()
+            self.assertIsInstance(app.screen, ManagerDashboardScreen)
+            app.screen.query_one("#btn-sim-season", Button).press()
+            for _ in range(120):
+                await pilot.pause()
+                if isinstance(app.screen, SeasonSummaryModal):
+                    break
+            self.assertIsInstance(app.screen, SeasonSummaryModal)
+            info_text = str(app.screen.query_one("#ss-info", Static).render())
+            self.assertIn("Finished", info_text)
+            table = app.screen.query_one("#ss-table", DataTable)
+            self.assertEqual(table.row_count, 20)
+            app.screen.query_one("#ss-close", Button).press()
             await pilot.pause()
             self.assertIsInstance(app.screen, ManagerDashboardScreen)
 

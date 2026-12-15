@@ -1,6 +1,10 @@
 """Season simulation: finish the whole season in one go and report a full summary.
 
-Shared by the console game (manager_mode_career_3.py) and the TUI dashboard.
+Used by the TUI dashboard's Simulate Season button. Fixtures are
+played with the quick mode of the new match engine (Poisson scorelines
+sampled from ``match_engine.predict_match`` xG lambdas, via
+``mm._career_sim_fixture``), so season outcomes are statistically
+consistent with detailed matches.
 """
 
 from __future__ import annotations
@@ -8,6 +12,7 @@ from __future__ import annotations
 from typing import Any, Callable
 
 import manager_mode_career_3 as mm
+from match_engine import pick_scorers
 
 from .helpers import strip_ansi
 
@@ -39,15 +44,12 @@ def simulate_full_season(career_data: dict[str, Any], progress: Callable[[str], 
     # Snapshot the table before simulating so placements/results can be compared.
     table_before = {club: dict(stats) for club, stats in state["table"].items()}
 
-    # Managed match results from this season, for the summary.
-    managed_results: list[str] = []
-    for f in state["match_history"]:
-        if managed in (f["home"], f["away"]):
-            managed_results.append(f"{f['competition']}: {f['home']} {f['score']} {f['away']}")
-
     # Simulate every remaining fixture, in date order. Knockout rounds append new
     # fixtures as earlier rounds finish, so sweep until nothing scheduled is left.
+    # Track the managed club's fixtures as they are played (the summary's
+    # results must be built after simulating, not snapshotted before).
     simulated = 0
+    managed_fixtures: list[dict[str, Any]] = []
     for _sweep in range(20):
         pending = [f for f in state["fixtures"] if f["status"] == "scheduled"]
         if not pending:
@@ -58,6 +60,8 @@ def simulate_full_season(career_data: dict[str, Any], progress: Callable[[str], 
                 continue
             mm._career_sim_fixture(state, fixture, detailed=False)
             simulated += 1
+            if managed in (fixture["home"], fixture["away"]) and fixture["status"] == "played":
+                managed_fixtures.append(fixture)
             if progress and simulated % 50 == 0:
                 progress(f"Simulated {simulated} fixtures...")
     # Move the calendar to the end of the last played fixture.
@@ -75,6 +79,34 @@ def simulate_full_season(career_data: dict[str, Any], progress: Callable[[str], 
         comp_lines.append(f"  🏆 Domestic Cup winner: {cup_winners['Domestic Cup']}")
     if state.get("ucl_champion"):
         comp_lines.append(f"  🏆 Champions League winner: {state['ucl_champion']}")
+
+    # Managed club's results from this simulation, with scorers attributed
+    # from the starting XI (quick sims produce scorelines, not scorer names).
+    managed_squad = mm.real_squads.get(league, {}).get(managed, [])
+    managed_results_detailed: list[dict[str, Any]] = []
+    for f in managed_fixtures:
+        if f["home"] == managed:
+            gf, ga, opponent = f["home_goals"], f["away_goals"], f["away"]
+        else:
+            gf, ga, opponent = f["away_goals"], f["home_goals"], f["home"]
+        result_letter = "W" if gf > ga else "D" if gf == ga else "L"
+        managed_results_detailed.append({
+            "result": result_letter,
+            "score_for": gf,
+            "score_against": ga,
+            "opponent": opponent,
+            "competition": f["competition"],
+            "scorers": pick_scorers(managed_squad, gf or 0),
+        })
+    managed_results = []
+    for d in managed_results_detailed:
+        line = (f"{d['result']} {managed} {d['score_for']}-{d['score_against']} "
+                f"{d['opponent']} ({d['competition']})")
+        if d["scorers"]:
+            scorer_text = ", ".join(
+                s["name"] + " " + str(s["minute"]) + "'" for s in d["scorers"])
+            line += f" — ⚽ {scorer_text}"
+        managed_results.append(line)
 
     # Final standings + placements.
     ordered = sorted(state["table"].items(), key=lambda kv: (-kv[1]["Pts"], -(kv[1]["GF"] - kv[1]["GA"]), -kv[1]["GF"]))
@@ -100,7 +132,10 @@ def simulate_full_season(career_data: dict[str, Any], progress: Callable[[str], 
 
     return {
         "simulated": simulated,
+        "managed_team": managed,
         "managed_results": managed_results[-8:],
+        "managed_results_detailed": managed_results_detailed,
+        "final_row": dict(state["table"].get(managed, {})),
         "competition_lines": comp_lines,
         "table_lines": table_lines,
         "final_position": final_pos,

@@ -187,5 +187,35 @@ class LegacyAdapterTests(unittest.TestCase):
         self.assertTrue(any("You chose" in line or "chose" in line for line in lines2) or lines2)
 
 
+class QuickScoreTests(unittest.TestCase):
+    def test_quick_score_deterministic_and_favourite_scores_more(self):
+        hg1, ag1, _ = me.sample_quick_score(squad(90, "S"), squad(74, "W"), rng=random.Random(3))
+        hg2, ag2, _ = me.sample_quick_score(squad(90, "S"), squad(74, "W"), rng=random.Random(3))
+        self.assertEqual((hg1, ag1), (hg2, ag2))
+        total_h = total_a = 0
+        for i in range(150):
+            hg, ag, _ = me.sample_quick_score(squad(90, "S"), squad(74, "W"),
+                                              rng=random.Random(7000 + i))
+            total_h += hg
+            total_a += ag
+        self.assertGreater(total_h / 150, total_a / 150 + 1.0)
+
+
+class SeasonSimTests(unittest.TestCase):
+    def test_full_season_simulation_with_managed_results_and_scorers(self):
+        from tui import helpers, season_sim
+
+        career_data = helpers.create_new_manager_career("Premier League", "Arsenal")
+        summary = season_sim.simulate_full_season(career_data)
+        self.assertGreaterEqual(len(summary["managed_results_detailed"]), 38)
+        for entry in summary["managed_results_detailed"]:
+            self.assertIn(entry["result"], ("W", "D", "L"))
+            self.assertEqual(len(entry["scorers"]), entry["score_for"])
+        self.assertTrue(1 <= summary["final_position"] <= 20)
+        final_row = next(s for c, s in summary["final_table"] if c == "Arsenal")
+        self.assertEqual(summary["final_row"]["Pts"], final_row["Pts"])
+        self.assertEqual(career_data["career_state"]["season_year"], 2027)
+
+
 if __name__ == "__main__":
     unittest.main()
