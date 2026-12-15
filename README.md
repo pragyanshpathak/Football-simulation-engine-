@@ -1,6 +1,6 @@
 # FIFA-69 — Football Career & Manager Simulator
 
-A terminal-based Python football simulation featuring **Player Career Mode** (including LAN multiplayer) and **Manager Career Mode 3.0** with real club squads, date-based season calendars, transfers, youth academies, contracts, and stadium management.
+A terminal-based Python football simulation featuring **Player Career Mode**, **Manager Career Mode 3.0**, and a complete **Multiplayer Auction Mode** (local pass-and-play, LAN/online rooms, and a browser version) built on real club squads from `real_squads.py`.
 
 ## Features
 
@@ -8,6 +8,14 @@ A terminal-based Python football simulation featuring **Player Career Mode** (in
   - Create players across global clubs and positions (`Forward`, `Midfielder`, `Defender`).
   - Simulate seasons with training focuses, injuries, transfers, trophies, drama/fan events, and AI rivals.
   - Head-to-head showdowns and LAN multiplayer (`host.py` / `join.py`).
+- **Multiplayer Auction Mode (`auction/`, `tui/auction_*.py`, `auction/web/`)**:
+  - 2–8 managers (human + AI personalities: Aggressive, Bargain Hunter, Youth Specialist, Tactical, Opportunist), custom names/clubs/colours, €250M budgets and configurable positional squad requirements.
+  - Weighted-random nomination from `real_squads.py` (OVR 80+ by default; potential hidden, market value shown for reference only). A randomly chosen manager makes the first bid at his own chosen amount — never an automatic price.
+  - Two formats: turn-by-turn bidding, and free real-time bidding with a 60-second closing countdown that resets on every bid. Permanent withdrawal, full auction history, demand indicators.
+  - Manager-to-manager **Trading Centre** (cash/player bundles, accept/reject/counteroffer, AI negotiation), stats dashboards, pitch view of any manager's squad, and a **Tournament** (league / knockout / groups+knockout) with manual formation & XI selection using the existing match engine.
+  - Versioned save/resume (`~/Documents/FootballGameSaves/AuctionSaves/`, integrity-verified).
+  - **Online/LAN**: authoritative TCP server with private room codes and public matchmaking; disconnects are taken over by AI and can be reclaimed with a reconnect token.
+  - **Browser version**: same engine served over HTTP — friends join from any browser with just a link + room code (see below).
 - **Manager Career Mode 3.0 (`manager_mode_career_3.py`)**:
   - Manage real clubs across leagues powered by `real_squads.py`.
   - Date-based calendar with League, Domestic Cup, and UEFA Champions League competitions.
@@ -45,24 +53,72 @@ python football.py --cli
 python manager_mode_career_3.py
 ```
 
-### LAN Multiplayer
+### Multiplayer Auction — local (same computer)
 
-On the host machine:
+Run the game, choose **4. Multiplayer Auction**, configure 2–8 managers
+(human/AI), then bid against humans (shared keyboard, manager chooser)
+and AI managers. Trading Centre and Tournament buttons appear in the
+auction room.
+
+### Multiplayer Auction — online/LAN (desktop)
+
+From the auction setup screen choose **Online / LAN Auction**. Creating
+a room on your own computer starts the embedded server automatically;
+share the room code (and your IP:port) with friends, who join with it.
+A dedicated server can also be run headless:
+
 ```bash
-python host.py
+python -m auction.net.server --port 9999
 ```
 
-On the joining machine (same local network):
+Private rooms use 6-character codes; Quick Matchmaking queues humans
+and fills remaining seats with AI. If a player disconnects, an AI
+temporarily controls their team and they reclaim it by reconnecting
+with their token.
+
+### Multiplayer Auction — browser version
+
+No installs for friends — they open a link and enter the room code:
+
 ```bash
-python join.py
+# terminal 1 (from the project folder):
+python -m auction.web.server --port 8080
+# terminal 2 (free public link, requires cloudflared):
+cloudflared tunnel --url http://localhost:8080
 ```
+
+Send friends the printed `https://…trycloudflare.com` link plus the room
+code from **Create Private Room**. On your own PC use
+`http://localhost:8080`. Trading/tournament web panels continue the same
+server-side state; the desktop app can also load online autosaves
+(`AuctionSaves/online_<CODE>.json`) locally.
+
+> Reachability notes: a room code only identifies a room *inside one
+> server* — friends also need a reachable address (same Wi-Fi IP, a
+> Tailscale IP such as `100.x.x.x`, a forwarded port, or the tunnel
+> link). `127.0.0.1`/`localhost` only ever reaches the host's own PC.
+
+### Legacy Player Career LAN
+
+```bash
+python host.py   # host machine
+python join.py   # joining machine (same local network)
+```
+
+> Note: these legacy standalone scripts predate the auction online mode;
+> their UDP host discovery is not wired up (the host never broadcasts),
+> and they transport state with pickle — only use them on a trusted LAN.
+> Prefer the auction online mode above for multiplayer.
 
 ## Project Structure
 
 | File | Description |
 | --- | --- |
 | `football.py` | Main launcher (launches Textual TUI by default; `--cli` for classic mode), Player Career Mode, and multiplayer helpers |
-| `tui_app.py` / `tui/` | Textual terminal UI (`app.py`, `player_career.py`, `manager_career.py`, `helpers.py`, `styles.tcss`) |
+| `tui_app.py` / `tui/` | Textual terminal UI (`app.py`, `player_career.py`, `manager_career.py`, `helpers.py`, `styles.tcss`, `pitch_view.py`, `auction_setup.py`, `auction_room.py`, `auction_trade.py`, `auction_tournament.py`, `auction_online.py`) |
+| `auction/` | Multiplayer Auction engine: `models`, `pool` (weighted nomination), `engine`, `ai`, `finance`, `squad`, `stats`, `trading`, `tournament`, `savegame` |
+| `auction/net/` | Authoritative online server (`server.py`), wire protocol/snapshots (`protocol.py`), client (`client.py`) |
+| `auction/web/` | Browser version: stdlib HTTP bridge (`server.py`) + single-page frontend (`static/index.html`) |
 | `manager_mode_career_3.py` | Manager Career Mode 3.0 engine |
 | `real_squads.py` | Club and player database across leagues |
 | `stadiums.py` | Stadium visuals, upgrades, and customization |
@@ -72,13 +128,22 @@ python join.py
 | `career_calendar.py` | Standalone calendar/standings utilities |
 | `stage1_manager_patch.py` | Legacy patch reference snippet for calendar integration |
 | `assets/` | Game logo and icon assets |
-| `tests/` | Automated smoke tests |
+| `tests/` | Smoke tests, Textual pilot tests, and auction tests (pool/engine/AI/trading/tournament/save/network/web) |
 
 ## Running Tests
 
 ```bash
 python -m unittest discover -s tests -v
+# auction suites only (fast, ~seconds):
+python -m unittest tests.test_auction_pool tests.test_auction_engine \
+  tests.test_auction_finance_stats tests.test_auction_ai \
+  tests.test_auction_savegame tests.test_auction_trading \
+  tests.test_auction_tournament tests.test_auction_net tests.test_smoke
 ```
+
+Known pre-existing failure: `test_tui.TextualPilotTests.test_manager_career_flow`
+fails at a pilot coordinate click on a hidden-tab button
+(`OutOfBounds`) — present before the auction work and unrelated to it.
 
 ## Contributing
 
