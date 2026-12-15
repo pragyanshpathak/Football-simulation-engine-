@@ -3,7 +3,7 @@ import tempfile
 import unittest
 
 from textual.command import CommandPalette
-from textual.widgets import Button, DataTable, Static
+from textual.widgets import Button, DataTable, Input, Static
 
 from tui.app import FootballApp
 from tui.manager_career import (
@@ -14,6 +14,7 @@ from tui.manager_career import (
     MatchPreviewModal,
     MatchReportModal,
     SeasonSummaryModal,
+    TransferNegotiationModal,
 )
 from tui.player_career import PlayerCareerScreen, PlayerCareerSetupScreen, QuickMatchScreen
 
@@ -100,6 +101,36 @@ class TextualPilotTests(unittest.IsolatedAsyncioTestCase):
             app.screen.query_one("#ss-close", Button).press()
             await pilot.pause()
             self.assertIsInstance(app.screen, ManagerDashboardScreen)
+
+    async def test_transfer_negotiation_modal_buttons_visible_and_flow(self):
+        app = FootballApp()
+        results = []
+        target = {"name": "Test Striker", "position": "ST", "team": "FC Test",
+                  "rating": 88, "potential": 90, "age": 24, "value": 20_000_000}
+        async with app.run_test(size=(120, 45)) as pilot:
+            app.push_screen(TransferNegotiationModal(target, 250.0), results.append)
+            await pilot.pause()
+            await pilot.pause()
+            self.assertIsInstance(app.screen, TransferNegotiationModal)
+            # The submit button must be on-screen (regression: it was
+            # clipped below the dialog by the expanding history log).
+            submit = app.screen.query_one("#tn-submit", Button)
+            self.assertGreater(submit.region.height, 0)
+            self.assertLessEqual(submit.region.bottom, pilot.app.size.height)
+            self.assertLessEqual(submit.region.right, pilot.app.size.width)
+
+            app.screen.query_one("#tn-offer", Input).value = "15"
+            for _ in range(12):
+                await pilot.pause()
+                if not isinstance(app.screen, TransferNegotiationModal):
+                    break
+                if app.screen.query("#tn-contract-submit"):
+                    app.screen.query_one("#tn-contract-submit", Button).press()
+                elif app.screen.query("#tn-submit"):
+                    app.screen.query_one("#tn-submit", Button).press()
+            self.assertTrue(results, "negotiation never completed")
+            self.assertTrue(results[0].get("success"))
+            self.assertGreater(results[0]["fee"], 0)
 
     async def test_player_career_flow(self):
         app = FootballApp()

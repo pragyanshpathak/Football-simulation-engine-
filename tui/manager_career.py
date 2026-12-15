@@ -542,7 +542,7 @@ class TransferNegotiationModal(ModalScreen[dict[str, Any] | None]):
         val_m = round(self.base_value / 1_000_000, 2)
         exp_wage = mm.estimate_weekly_wage(self.target)
         with Vertical(classes="modal-overlay"):
-            with Vertical(classes="modal-dialog"):
+            with Vertical(classes="modal-dialog", id="tn-dialog"):
                 yield Label(f"NEGOTIATE: {self.target['name']} ({self.target['position']})", classes="modal-title")
                 yield Static(
                     f"Club: [cyan]{self.target['team']}[/]  |  OVR: [bold]{self.target['rating']}[/]  |  "
@@ -572,6 +572,16 @@ class TransferNegotiationModal(ModalScreen[dict[str, Any] | None]):
     def on_mount(self) -> None:
         self._update_status(f"[bold]Make an opening offer[/] (minimum ${self.base_value * 0.7 / 1e6:.2f}M)")
         self._log("Negotiations opened.")
+        self.query_one("#tn-offer", Input).focus()
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        """Enter in any negotiation field submits like the main button."""
+        if self.phase == "offer":
+            self._handle_offer()
+        elif self.phase == "counter":
+            self._handle_counter()
+        elif self.phase == "contract":
+            self._handle_contract()
 
     def _update_status(self, msg: str) -> None:
         self.query_one("#tn-status", Static).update(msg)

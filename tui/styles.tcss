@@ -173,6 +173,17 @@ RichLog {
     padding: 1 2;
 }
 
+/* Transfer negotiation must always show its buttons: cap the log
+   height and let the dialog scroll instead of clipping buttons. */
+#tn-dialog {
+    overflow-y: auto;
+}
+
+#tn-history {
+    height: 8;
+    min-height: 8;
+}
+
 .modal-title {
     text-style: bold;
     color: #f1c40f;
