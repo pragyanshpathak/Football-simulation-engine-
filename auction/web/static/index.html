@@ -46,6 +46,10 @@
   .squad-groups .player-line { background:#0e1a1c; border:1px solid #1d3338; border-radius:6px; padding:5px 7px; margin-bottom:5px; font-size:12px; }
   #managers-body tr { cursor:pointer; }
   #managers-body tr:hover { background:#16282c; }
+  .pitch-wrap { overflow-x:auto; background:#0d2b12; border:1px solid #2c5e54; border-radius:8px; padding:8px; margin:10px 0; }
+  .pitch-pre { margin:0 auto; width:max-content; color:#7ce38b; font-family: ui-monospace, Consolas, monospace; font-size:12px; line-height:1.15; }
+  .legend-line { color:#e6f1ef; font-size:13px; margin:4px 0 8px; }
+  .legend-dot { color:#f1c40f; }
 </style>
 </head>
 <body>
@@ -113,20 +117,28 @@
       </div>
       <div>
         <div class="panel">
-          <h2>Squad Viewer</h2>
-          <div class="row">
-            <label>Team:</label>
-            <select id="squad-manager-select"></select>
-          </div>
-          <div id="squad-summary" class="squad-list">—</div>
-          <div id="squad-groups" class="squad-groups"></div>
-          <p class="muted">Tip: click any manager in the Managers table to view their squad here.</p>
-        </div>
-        <div class="panel">
           <h2>Live feed</h2>
           <div id="feed" class="feed"></div>
         </div>
       </div>
+    </div>
+    <div class="panel">
+      <h2>Squad Viewer — Pitch View</h2>
+      <div class="row">
+        <label>Team:</label>
+        <select id="squad-manager-select"></select>
+        <label>Formation:</label>
+        <select id="squad-formation-select">
+          <option selected>4-3-3</option><option>4-3-3 Holding</option><option>4-3-3 Attack</option>
+          <option>4-3-3 False 9</option><option>4-4-2</option><option>4-2-3-1</option><option>3-5-2</option>
+        </select>
+      </div>
+      <div id="squad-summary" class="squad-list">—</div>
+      <div class="pitch-wrap"><pre id="squad-pitch" class="pitch-pre"></pre></div>
+      <div class="legend-line">Legend: <span class="legend-dot">●</span> = Player &nbsp;|&nbsp; Name above, Rating below</div>
+      <div id="squad-bench" class="squad-list"></div>
+      <div id="squad-groups" class="squad-groups"></div>
+      <p class="muted">Tip: click any manager in the Managers table to view their squad here. Pitch shows best XI from bought players.</p>
     </div>
   </section>
 </main>
@@ -256,6 +268,83 @@ function selectSquadManager(managerId) {
   if (lastState) renderSquadViewer(lastState);
 }
 
+const PITCH_W = 80, PITCH_H = 35;
+// Slot coordinates mirror tui/pitch_view.py (desktop pitch renderer).
+const PITCH_POSITIONS = {
+  "4-3-3": {GK:[[40,32]],CB:[[30,27],[50,27]],LB:[[8,27]],RB:[[71,27]],CM:[[30,20],[40,20],[50,20]],LW:[[12,13]],ST:[[40,13]],RW:[[67,13]]},
+  "4-3-3 Holding": {GK:[[40,32]],CB:[[30,27],[50,27]],LB:[[8,27]],RB:[[71,27]],CDM:[[40,22]],CM:[[28,17],[52,17]],LW:[[12,13]],ST:[[40,13]],RW:[[67,13]]},
+  "4-3-3 Attack": {GK:[[40,32]],CB:[[30,27],[50,27]],LB:[[8,27]],RB:[[71,27]],CM:[[30,20],[50,20]],CAM:[[40,17]],LW:[[12,13]],ST:[[40,13]],RW:[[67,13]]},
+  "4-3-3 False 9": {GK:[[40,32]],CB:[[30,27],[50,27]],LB:[[8,27]],RB:[[71,27]],CM:[[30,20],[50,20]],CAM:[[40,17]],LW:[[12,13]],CF:[[40,15]],RW:[[67,13]]},
+  "4-4-2": {GK:[[40,32]],CB:[[30,27],[50,27]],LB:[[8,27]],RB:[[71,27]],LM:[[12,20]],CM:[[32,20],[48,20]],RM:[[67,20]],ST:[[32,13],[48,13]]},
+  "4-2-3-1": {GK:[[40,32]],CB:[[30,27],[50,27]],LB:[[8,27]],RB:[[71,27]],CDM:[[32,22],[48,22]],CAM:[[40,17]],LM:[[12,17]],RM:[[67,17]],ST:[[40,13]]},
+  "3-5-2": {GK:[[40,32]],CB:[[28,27],[40,27],[52,27]],LM:[[8,20]],CM:[[30,20],[40,20],[50,20]],RM:[[71,20]],ST:[[32,13],[48,13]]},
+};
+const SLOT_GROUPS = {GK:"GK",CB:"DEF",LB:"DEF",RB:"DEF",CDM:"MID",CM:"MID",CAM:"MID",LM:"MID",RM:"MID",LW:"FWD",RW:"FWD",ST:"FWD",CF:"FWD"};
+
+function assignSquadXI(squad, formation) {
+  const slots = [];
+  for (const [pos, coords] of Object.entries(PITCH_POSITIONS[formation] || PITCH_POSITIONS["4-3-3"]))
+    coords.forEach(() => slots.push(pos));
+  const remaining = [...squad];
+  const assigned = new Array(slots.length).fill(null);
+  const pick = (pred) => {
+    const cands = remaining.filter(pred);
+    if (!cands.length) return null;
+    const best = cands.reduce((a, b) => (b.rating > a.rating || (b.rating === a.rating && b.name > a.name)) ? b : a);
+    remaining.splice(remaining.indexOf(best), 1);
+    return best;
+  };
+  for (let pass = 0; pass < 3; pass++) {
+    slots.forEach((slot, i) => {
+      if (assigned[i]) return;
+      if (pass === 0) assigned[i] = pick(p => p.position === slot || (slot === "CF" && p.position === "ST"));
+      else if (pass === 1) assigned[i] = pick(p => p.group === SLOT_GROUPS[slot]);
+      else assigned[i] = pick(() => true);
+    });
+  }
+  return { slots, assigned, bench: remaining.sort((a, b) => b.rating - a.rating) };
+}
+
+function renderPitchText(squad, formation) {
+  const MID_X = Math.floor(PITCH_W / 2), MID_Y = Math.floor(PITCH_H / 2);
+  const positions = PITCH_POSITIONS[formation] || PITCH_POSITIONS["4-3-3"];
+  const field = Array.from({length: PITCH_H + 1}, () => Array(PITCH_W + 1).fill(" "));
+  for (let x = 0; x <= PITCH_W; x++) { field[0][x] = "─"; field[PITCH_H][x] = "─"; }
+  for (let y = 0; y <= PITCH_H; y++) { field[y][0] = "│"; field[y][PITCH_W] = "│"; }
+  field[0][0] = "┌"; field[0][PITCH_W] = "┐"; field[PITCH_H][0] = "└"; field[PITCH_H][PITCH_W] = "┘";
+  for (let x = 0; x <= PITCH_W; x++) field[MID_Y][x] = "─";
+  for (let y = MID_Y - 6; y <= MID_Y + 6; y++)
+    for (let x = MID_X - 6; x <= MID_X + 6; x++)
+      if ((x - MID_X) ** 2 + (y - MID_Y) ** 2 <= 36 && field[y][x] === " ") field[y][x] = "·";
+  for (let y = 1; y < 8; y++) {
+    for (let x = MID_X - 12; x <= MID_X + 12; x++) if (y === 1 || y === 7) field[y][x] = "─";
+    field[y][MID_X - 12] = "│"; field[y][MID_X + 12] = "│";
+  }
+  for (let y = PITCH_H - 7; y < PITCH_H; y++) {
+    for (let x = MID_X - 12; x <= MID_X + 12; x++) if (y === PITCH_H - 7 || y === PITCH_H - 1) field[y][x] = "─";
+    field[y][MID_X - 12] = "│"; field[y][MID_X + 12] = "│";
+  }
+  for (let x = MID_X - 5; x <= MID_X + 5; x++) { field[0][x] = "█"; field[PITCH_H][x] = "█"; }
+
+  const { slots, assigned } = assignSquadXI(squad, formation);
+  const counters = {};
+  assigned.forEach((player, i) => {
+    if (!player) return;
+    const pos = slots[i];
+    const idx = counters[pos] || 0;
+    counters[pos] = idx + 1;
+    const [x, y] = positions[pos][idx];
+    field[y][x] = "●";
+    const write = (text, row, start) => { for (let k = 0; k < text.length && start + k < PITCH_W; k++) field[row][start + k] = text[k]; };
+    const name = String(player.name);
+    write(name, y - 1, Math.max(1, x - Math.floor(name.length / 2)));
+    const rating = String(player.rating);
+    write(rating, y + 1, Math.max(1, x - Math.floor(rating.length / 2)));
+    if (y + 2 < PITCH_H) write(pos, y + 2, Math.max(1, x - Math.floor(pos.length / 2)));
+  });
+  return field.map(row => row.join("")).join("\n");
+}
+
 function renderSquadViewer(state) {
   const sel = document.getElementById("squad-manager-select");
   if (!sel || !state || !state.managers) return;
@@ -275,6 +364,14 @@ function renderSquadViewer(state) {
   document.getElementById("squad-summary").textContent =
     `${mgr.name} (${mgr.club_name}) • ${mgr.kind} • Budget left ${eur(mgr.budget_eur)} • ` +
     `Spent ${eur(mgr.total_spent_eur)} • Squad value ${eur(squadValue)} • ${mgr.squad.length} players`;
+  const formation = (document.getElementById("squad-formation-select") || {}).value || "4-3-3";
+  document.getElementById("squad-pitch").textContent = renderPitchText(mgr.squad || [], formation);
+  const benchPlayers = assignSquadXI(mgr.squad || [], formation).bench;
+  document.getElementById("squad-bench").textContent = !mgr.squad.length
+    ? "No players bought yet."
+    : benchPlayers.length
+      ? "Not in the XI: " + benchPlayers.map(p => `${p.name} (${p.rating} ${p.position})`).join(", ")
+      : "Bench: — (every bought player is in the XI)";
   const groupsEl = document.getElementById("squad-groups");
   if (!mgr.squad.length) {
     groupsEl.innerHTML = '<p class="muted">No players bought yet.</p>';
@@ -316,6 +413,7 @@ document.getElementById("create-btn").onclick = () => startSession("create");
 document.getElementById("match-btn").onclick = () => startSession("matchmaking");
 document.getElementById("join-btn").onclick = () => startSession("join");
 document.getElementById("squad-manager-select").onchange = e => selectSquadManager(e.target.value);
+document.getElementById("squad-formation-select").onchange = () => { if (lastState) renderSquadViewer(lastState); };
 document.getElementById("bid-btn").onclick = submitBid;
 document.getElementById("bid-amount").addEventListener("keydown", e => { if (e.key === "Enter") submitBid(); });
 document.getElementById("pass-btn").onclick = () => sendAction({type:"pass"});
