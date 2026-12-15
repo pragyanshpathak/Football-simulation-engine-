@@ -334,8 +334,10 @@ class LiveTacticalTests(unittest.TestCase):
         lines = text.splitlines()
         self.assertEqual(len(lines), GRID_H)
         self.assertLessEqual(max(len(l) for l in lines), GRID_W)
-        self.assertEqual(text.count("●"), len(home_xi))
-        self.assertEqual(text.count("○"), len(away_xi))
+        # Both teams are filled dots (cyan vs magenta); the centre spot is
+        # not a player glyph, so exactly 22 dots and no hollow circles.
+        self.assertEqual(text.count("●"), len(home_xi) + len(away_xi))
+        self.assertEqual(text.count("○"), 0)
         self.assertEqual(text.count("★"), 1)
 
     def test_goal_event_moves_ball_into_scoring_box(self):
@@ -357,6 +359,38 @@ class LiveTacticalTests(unittest.TestCase):
         _h, _a, ball2, phase2 = tactical_targets(home_xi, away_xi, goal2, "away")
         self.assertEqual(phase2, "away")
         self.assertGreater(ball2[1], GRID_H // 2)
+
+    def test_continuous_open_play_moves_ball_between_players(self):
+        import queue as queue_module
+
+        from tui.match_live import MatchLiveScreen
+
+        home_xi = me.resolve_starting_xi(squad(84, "H"), "4-3-3")
+        away_xi = me.resolve_starting_xi(squad(80, "A"), "4-3-3")
+        screen = MatchLiveScreen("Home", "Away", home_xi, away_xi, queue_module.Queue())
+        screen._apply_grid_size(160, 48)
+        carriers = set()
+        ball_xs = []
+        for _frame in range(240):
+            screen._t += 0.05
+            if screen._pass_to is not None and screen._t - screen._pass_t0 >= 0.35:
+                screen._pass_to = None
+            if screen._t >= screen._next_pass_t:
+                screen._start_pass()
+            screen._ball_target = screen._carrier_ball_pos()
+            home_t, away_t = screen._compute_targets()
+            screen._home_pos = screen._glide(screen._home_pos, home_t, 0.05)
+            screen._away_pos = screen._glide(screen._away_pos, away_t, 0.05)
+            k = min(1.0, 0.05 * 7)
+            screen._ball = (screen._ball[0] + (screen._ball_target[0] - screen._ball[0]) * k,
+                            screen._ball[1] + (screen._ball_target[1] - screen._ball[1]) * k)
+            carriers.add(screen._carrier_idx)
+            ball_xs.append(screen._ball[0])
+        self.assertGreater(len(carriers), 3, "ball should reach several different players")
+        self.assertGreater(max(ball_xs) - min(ball_xs), 10, "ball should travel across the pitch")
+        for xi in (screen._home_pos, screen._away_pos):
+            for x, y in xi:
+                self.assertTrue(0 <= x < screen._grid_w and 0 <= y < screen._grid_h)
 
     def test_events_carry_live_data_and_stream_in_order(self):
         streamed = []

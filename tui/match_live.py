@@ -1,16 +1,23 @@
 """Live tactical pitch view for detailed matches (movie-style playback).
 
 The match engine streams events (via an ``on_event`` callback into a
-queue) while it simulates; this screen consumes that queue on a timer,
-interpolating player dots between event states so the match appears to
-happen live on a formation pitch: home dots (●) attack upwards, away
-dots (○) attack downwards, and the ball (★) follows possession —
-into the box for chances, into the net for goals, at the centre spot
-for kick-offs/decisions.
+queue) while it simulates; this screen consumes that queue on a fast
+timer and animates a living pitch at ~20fps:
+
+- Players glide smoothly (exponential approach, not cell-to-cell steps)
+  around their formation slots, drifting with play and tracking the ball.
+- Between events the match keeps *playing*: the attacking team passes
+  and dribbles the ball up the pitch while defenders shift toward it.
+- When an event is revealed the ball is driven to its target (into the
+  box for chances, into the net for goals, centre spot for kick-offs),
+  held briefly for the moment to register, then play resumes — from
+  the centre spot after a goal.
+- Home dots (cyan ●) attack upwards, away dots (magenta ●) attack
+  downwards; the ★ ball makes the carrier obvious (bold yellow).
 
 Manager decisions still pause the simulation (the worker thread blocks
-on the decision modal, which stacks above this screen). Speed controls
-and Skip let the user fast-forward; the screen dismisses with the
+on the decision modal, which stacks above this screen). Pause / speed /
+skip controls let the user fast-forward; the screen dismisses with the
 finished ``DetailedMatchResult`` once the user presses Continue.
 """
 
@@ -18,7 +25,9 @@ from __future__ import annotations
 
 import math
 import queue
+import random
 import re
+import time
 
 from rich.text import Text
 from textual.app import ComposeResult
@@ -33,6 +42,9 @@ GRID_H = 24
 _SLOT_GROUPS = {"GK": "GK", "CB": "DEF", "LB": "DEF", "RB": "DEF",
                 "CDM": "MID", "CM": "MID", "CAM": "MID", "LM": "MID", "RM": "MID",
                 "ST": "FWD", "LW": "FWD", "RW": "FWD", "CF": "FWD"}
+_HOLD_SECONDS = {"goal": 1.9, "red_card": 1.2, "save": 1.25, "miss": 1.25,
+                 "halftime": 1.6, "fulltime": 1.2, "decision": 0.9}
+_DEFAULT_HOLD = 0.55
 
 
 def _minute_num(label: str) -> int:
@@ -40,7 +52,8 @@ def _minute_num(label: str) -> int:
     return int(match.group()) if match else 0
 
 
-def _base_positions(xi: list[dict], formation: str, mirror: bool = False) -> list[tuple[float, float]]:
+def _base_positions(xi: list[dict], formation: str, mirror: bool = False,
+                    grid_w: int = GRID_W, grid_h: int = GRID_H) -> list[tuple[float, float]]:
     # Assign coords sequentially per slot code in XI order.
     # mirror=True flips vertically (away team: GK at the top, attacking down).
     counters: dict[str, int] = {}
@@ -51,17 +64,17 @@ def _base_positions(xi: list[dict], formation: str, mirror: bool = False) -> lis
         idx = counters.get(slot, 0)
         counters[slot] = idx + 1
         x, y = coords[min(idx, len(coords) - 1)]
-        scaled_y = y * (GRID_H - 1) / 35
-        out.append((x * (GRID_W - 1) / 80, (GRID_H - 1) - scaled_y if mirror else scaled_y))
+        scaled_y = y * (grid_h - 1) / 35
+        out.append((x * (grid_w - 1) / 80, (grid_h - 1) - scaled_y if mirror else scaled_y))
     return out
 
 
 def tactical_targets(home_xi, away_xi, event, phase: str):
-    """Desired dot positions for one event. Returns (home, away, ball, phase).
+    """Event ball target for one event. Returns (home, away, ball, phase).
 
     Home attacks upwards (decreasing y), away attacks downwards.
-    Players drift around their formation slots; the attacking team
-    pushes up a few rows, defenders extra in the box for chances.
+    The continuous playback in MatchLiveScreen uses the ball target and
+    phase; player positions are driven by its open-play model.
     """
     minute = _minute_num(event.minute)
     kind = event.kind
@@ -97,56 +110,115 @@ def tactical_targets(home_xi, away_xi, event, phase: str):
     return home_targets, away_targets, ball, phase
 
 
-def render_tactical_pitch(home_positions, away_positions, ball) -> str:
+def _event_ball_target(event, phase: str, grid_w: int, grid_h: int):
+    """Ball destination for an event, in the *current* grid dimensions."""
+    kind = event.kind
+    cx, cy = grid_w // 2, grid_h // 2
+    if kind == "goal":
+        return (cx + 3, 1) if phase == "home" else (cx - 3, grid_h - 2)
+    if kind in ("save", "miss"):
+        return (cx, 2) if phase == "home" else (cx, grid_h - 3)
+    if kind in ("decision", "kickoff", "halftime", "fulltime"):
+        return (cx, cy)
+    if kind in ("yellow_card", "red_card", "substitution", "injury"):
+        return (cx - grid_w // 6, cy) if phase == "home" else (cx + grid_w // 6, cy)
+    minute = _minute_num(event.minute)
+    return (cx + round(grid_w * 0.08 * math.sin(minute * 0.4)) * (1 if phase == "home" else -1),
+            cy - grid_h // 5 if phase == "home" else cy + grid_h // 5)
+
+
+def render_tactical_pitch(home_positions, away_positions, ball,
+                          grid_w: int = GRID_W, grid_h: int = GRID_H) -> str:
     """ANSI-coloured ASCII pitch with player dots and ball (plain chars when stripped)."""
-    grid = [[" "] * GRID_W for _ in range(GRID_H)]
-    colors = [[""] * GRID_W for _ in range(GRID_H)]
+    grid = [[" "] * grid_w for _ in range(grid_h)]
+    colors = [[""] * grid_w for _ in range(grid_h)]
+    occupied: set[tuple[int, int]] = set()
 
     def put(x, y, ch, color=""):
         xi, yi = int(round(x)), int(round(y))
-        if 0 <= xi < GRID_W and 0 <= yi < GRID_H:
+        if 0 <= xi < grid_w and 0 <= yi < grid_h:
             grid[yi][xi] = ch
             colors[yi][xi] = color
 
-    # Border + halfway + centre circle spots.
-    for x in range(GRID_W):
-        put(x, 0, "─", "\033[36m")
-        put(x, GRID_H - 1, "─", "\033[36m")
-    for y in range(GRID_H):
-        put(0, y, "│", "\033[36m")
-        put(GRID_W - 1, y, "│", "\033[36m")
-    put(0, 0, "┌", "\033[36m"); put(GRID_W - 1, 0, "┐", "\033[36m")
-    put(0, GRID_H - 1, "└", "\033[36m"); put(GRID_W - 1, GRID_H - 1, "┘", "\033[36m")
-    mid_y = GRID_H // 2
-    for x in range(1, GRID_W - 1):
-        put(x, mid_y, "─", "\033[37m")
-    cx, cy = GRID_W // 2, mid_y
-    for dy in range(-2, 3):
-        for dx in range(-6, 7):
-            if abs((dx * dx) / 36 + (dy * dy) / 4 - 1) < 0.45:
-                put(cx + dx, cy + dy, "·", "\033[37m")
-    put(cx, cy, "○", "\033[37m")
-    # Penalty boxes (top = away goal, bottom = home goal).
-    for box_y0, box_y1 in ((1, 4), (GRID_H - 5, GRID_H - 2)):
-        for x in range(cx - 14, cx + 15):
-            put(x, box_y0, "─", "\033[37m")
-            put(x, box_y1, "─", "\033[37m")
-        for yy in range(box_y0, box_y1 + 1):
-            put(cx - 14, yy, "│", "\033[37m")
-            put(cx + 14, yy, "│", "\033[37m")
-    put(cx - 2, 0, "█", "\033[37m"); put(cx - 1, 0, "█", "\033[37m")
-    put(cx, 0, "█", "\033[37m"); put(cx + 1, 0, "█", "\033[37m"); put(cx + 2, 0, "█", "\033[37m")
-    put(cx - 2, GRID_H - 1, "█", "\033[37m"); put(cx - 1, GRID_H - 1, "█", "\033[37m")
-    put(cx, GRID_H - 1, "█", "\033[37m"); put(cx + 1, GRID_H - 1, "█", "\033[37m"); put(cx + 2, GRID_H - 1, "█", "\033[37m")
+    def put_dot(x, y, ch, color):
+        # Place a dot, nudging to a nearby free cell if it collides with
+        # another dot so all 22 players stay visible.
+        xi, yi = int(round(x)), int(round(y))
+        xi = min(grid_w - 2, max(1, xi))
+        yi = min(grid_h - 2, max(1, yi))
+        if (xi, yi) in occupied:
+            for dy in (0, -1, 1, -2, 2):
+                for dx in (0, -1, 1, -2, 2, -3, 3):
+                    cand = (min(grid_w - 2, max(1, xi + dx)), min(grid_h - 2, max(1, yi + dy)))
+                    if cand not in occupied:
+                        xi, yi = cand
+                        break
+                if (xi, yi) not in occupied:
+                    break
+        occupied.add((xi, yi))
+        put(xi, yi, ch, color)
+        return xi, yi
 
+    cyan, white = "\033[36m", "\033[37m"
+    # Border.
+    for x in range(grid_w):
+        put(x, 0, "─", cyan)
+        put(x, grid_h - 1, "─", cyan)
+    for y in range(grid_h):
+        put(0, y, "│", cyan)
+        put(grid_w - 1, y, "│", cyan)
+    put(0, 0, "┌", cyan); put(grid_w - 1, 0, "┐", cyan)
+    put(0, grid_h - 1, "└", cyan); put(grid_w - 1, grid_h - 1, "┘", cyan)
+    mid_y = grid_h // 2
+    for x in range(1, grid_w - 1):
+        put(x, mid_y, "─", white)
+    cx, cy = grid_w // 2, mid_y
+    # Centre circle outline (dots only — no centre-spot glyph to confuse
+    # with a player), drawn parametrically for a clean ellipse.
+    rx = max(4, grid_w // 10)
+    ry = max(1, grid_h // 9)
+    for k in range(40):
+        ang = 2 * math.pi * k / 40
+        put(cx + round(rx * math.cos(ang)), cy + round(ry * math.sin(ang)), "·", white)
+    # Penalty boxes connected to each goal line.
+    box_half = max(10, grid_w // 5)
+    box_depth = max(2, grid_h // 7)
+    for top in (True, False):
+        edge_y = 0 if top else grid_h - 1
+        inner_y = box_depth if top else grid_h - 1 - box_depth
+        for x in range(cx - box_half, cx + box_half + 1):
+            put(x, inner_y, "─", white)
+        step = -1 if top else 1
+        for yy in range(inner_y, edge_y + step, step):
+            put(cx - box_half, yy, "│", white)
+            put(cx + box_half, yy, "│", white)
+        # Penalty spot.
+        put(cx, box_depth if top else grid_h - 1 - box_depth, "·", white)
+        # Goal mouth: white blocks inlaid in the goal-line border.
+        for gx in range(cx - 2, cx + 3):
+            put(gx, edge_y, "█", white)
+    # Away dots first (magenta), then home (cyan), then the ball.
     for x, y in away_positions:
-        put(x, y, "○", "\033[35m")
+        put_dot(x, y, "●", "\033[35m")
     for x, y in home_positions:
-        put(x, y, "●", "\033[36m")
-    put(ball[0], ball[1], "★", "\033[1;33m")
+        put_dot(x, y, "●", cyan)
+    bx, by = int(round(ball[0])), int(round(ball[1]))
+    bx = min(grid_w - 2, max(1, bx)); by = min(grid_h - 2, max(1, by))
+    if (bx, by) in occupied:
+        for dy in (0, -1, 1):
+            shifted = False
+            for dx in (1, -1, 2, -2):
+                cand = (min(grid_w - 2, max(1, bx + dx)), min(grid_h - 2, max(1, by + dy)))
+                if cand not in occupied:
+                    bx, by = cand
+                    shifted = True
+                    break
+            if shifted:
+                break
+    put(bx, by, "★", "\033[1;33m")
 
     lines = []
-    for y in range(GRID_H):
+    for y in range(grid_h):
         out = ""
         current = None
         for ch, color in zip(grid[y], colors[y]):
@@ -164,9 +236,15 @@ def render_tactical_pitch(home_positions, away_positions, ball) -> str:
 
 
 class MatchLiveScreen(Screen):
-    """Streaming tactical playback of a detailed match."""
+    """Streaming tactical playback of a detailed match (continuous play model)."""
 
     BINDINGS = [("escape", "skip", "Skip to End"), ("space", "toggle_pause", "Pause/Resume")]
+
+    DEFAULT_CSS = """
+    MatchLiveScreen #ml-root { width: 100%; height: 100%; }
+    MatchLiveScreen #ml-pitch { width: 100%; text-align: center; }
+    MatchLiveScreen #ml-feed { height: 1fr; min-height: 5; }
+    """
 
     def __init__(self, home_name: str, away_name: str, home_xi: list, away_xi: list,
                  event_queue: queue.Queue, home_formation: str = "4-3-3",
@@ -176,6 +254,8 @@ class MatchLiveScreen(Screen):
         self.away_name = away_name
         self.home_xi = home_xi
         self.away_xi = away_xi
+        self._home_xi = home_xi
+        self._away_xi = away_xi
         self._home_formation = home_formation
         self._away_formation = away_formation
         self._queue = event_queue
@@ -188,27 +268,70 @@ class MatchLiveScreen(Screen):
         self._xg = (0.0, 0.0)
         self._possession = (50, 50)
         self._momentum = 0.0
+        self._grid_w, self._grid_h = GRID_W, GRID_H
         self._home_pos = _base_positions(home_xi, home_formation)
         self._away_pos = _base_positions(away_xi, away_formation, mirror=True)
         for player, pos in zip(home_xi, self._home_pos):
             player["_base"] = pos
         for player, pos in zip(away_xi, self._away_pos):
             player["_base"] = pos
-        self._home_targets = list(self._home_pos)
-        self._away_targets = list(self._away_pos)
         self._ball = (GRID_W // 2, GRID_H // 2)
         self._ball_target = self._ball
         self._revealed = 0
         self._failed = False
         self._frame = 0
         self._failure_pending = False
+        # Continuous-play state.
+        self._t = 0.0
+        self._last_tick = time.monotonic()
+        self._state = "open"  # open | event | kickoff
+        self._state_until = 0.0
+        self._next_reveal_t = 0.35
+        self._carrier_side = "home"
+        self._carrier_idx = 6
+        self._pass_from = self._ball
+        self._pass_to = None  # (side, idx)
+        self._pass_t0 = 0.0
+        self._next_pass_t = 1.2
+        self._finished_at_t = None
+
+    # -- grid sizing -----------------------------------------------------------
+
+    def _apply_grid_size(self, width: int, height: int) -> None:
+        # Terminal cells are ~2x taller than wide, so a natural-looking
+        # pitch needs roughly 3.2 chars of width per row of height.
+        avail_w = max(60, min(width - 12, 190))
+        avail_h = max(16, min(height - 21, 34))
+        new_w = int(min(avail_w, avail_h * 3.2))
+        new_h = max(16, min(avail_h, round(new_w / 3.2)))
+        if (new_w, new_h) == (self._grid_w, self._grid_h):
+            return
+        old_w, old_h = self._grid_w, self._grid_h
+        self._grid_w, self._grid_h = new_w, new_h
+        self._home_pos = _base_positions(self.home_xi, self._home_formation, grid_w=new_w, grid_h=new_h)
+        self._away_pos = _base_positions(self.away_xi, self._away_formation, mirror=True, grid_w=new_w, grid_h=new_h)
+        for player, pos in zip(self.home_xi, self._home_pos):
+            player["_base"] = pos
+        for player, pos in zip(self.away_xi, self._away_pos):
+            player["_base"] = pos
+        self._ball = (self._ball[0] * new_w / old_w, self._ball[1] * new_h / old_h)
+        self._ball_target = (self._ball_target[0] * new_w / old_w,
+                             self._ball_target[1] * new_h / old_h)
+        self._pass_from = (self._pass_from[0] * new_w / old_w,
+                           self._pass_from[1] * new_h / old_h)
+
+    def on_resize(self, event) -> None:
+        self._apply_grid_size(event.size.width, event.size.height)
+        self._render_all()
+
+    # -- composition / lifecycle ------------------------------------------------
 
     def compose(self) -> ComposeResult:
         yield Vertical(
             Static("", id="ml-scorebug", classes="stat-banner"),
             Static("", id="ml-pitch"),
-            Static("Legend: ● Home  ○ Away  ★ Ball", id="ml-legend"),
-            RichLog(id="ml-feed", markup=False),
+            Static("Legend: ● Home (cyan)   ● Away (magenta)   ★ Ball    •    Space pause • Esc skip", id="ml-legend"),
+            RichLog(id="ml-feed", markup=False, wrap=True),
             Horizontal(
                 Button("⏸ Pause", id="ml-pause-btn"),
                 Button("Speed 1x", id="ml-speed-btn"),
@@ -216,17 +339,19 @@ class MatchLiveScreen(Screen):
                 Button("Continue", variant="success", id="ml-continue-btn"),
             ),
             classes="panel",
+            id="ml-root",
         )
 
     def on_mount(self) -> None:
+        size = self.app.size
+        self._apply_grid_size(size.width, size.height)
         self.query_one("#ml-continue-btn", Button).disabled = True
+        self._last_tick = time.monotonic()
         self._render_all()
-        self.set_interval(0.18, self._advance_frame)
+        self.set_interval(0.05, self._advance_frame)
         if self._failure_pending:
             self._failure_pending = False
             self._apply_failure()
-
-    # -- playback -------------------------------------------------------------
 
     def _apply_failure(self) -> None:
         self.query_one("#ml-feed", RichLog).write("⚠ Match simulation failed — press Continue.")
@@ -242,32 +367,30 @@ class MatchLiveScreen(Screen):
                 # Worker finished before this screen mounted; apply on mount.
                 self._failure_pending = True
 
-    def _scorebug_text(self) -> str:
+    # -- rendering ---------------------------------------------------------------
+
+    def _scorebug_text(self) -> Text:
         home_goals, away_goals = self._score
         hx, ax = self._xg
         hp, ap = self._possession
         filled = int(round((self._momentum + 1) / 2 * 30))
-        bar = "█" * filled + "░" * (30 - filled)
-        return (f"⚽ {self.home_name} {home_goals}–{away_goals} {self.away_name}   •   {self._minute_label}'\n"
-                f"Momentum [{bar}] {self.home_name} ◀ ▶ {self.away_name}\n"
-                f"xG {hx:.2f}–{ax:.2f}   •   Possession {hp}%–{ap}%")
+        filled = max(0, min(30, filled))
+        text = Text()
+        text.append(f"⚽ {self.home_name} {home_goals}–{away_goals} {self.away_name}   •   {self._minute_label}'\n", style="bold")
+        text.append("Momentum [")
+        text.append("█" * filled, style="cyan")
+        text.append("░" * (30 - filled), style="dim")
+        text.append(f"] {self.home_name} ◀ ▶ {self.away_name}\n")
+        text.append(f"xG {hx:.2f}–{ax:.2f}   •   Possession {hp}%–{ap}%")
+        return text
 
     def _render_all(self) -> None:
         self.query_one("#ml-scorebug", Static).update(self._scorebug_text())
-        # Idle drift: dots/ball keep swaying around their targets so play
-        # looks alive even while waiting for the next event (e.g. a
-        # decision modal) instead of freezing mid-match.
-        f = self._frame
-        home_render = [(x + 0.7 * math.sin(f * 0.7 + i * 1.3),
-                        y + 0.5 * math.cos(f * 0.6 + i * 1.7))
-                       for i, (x, y) in enumerate(self._home_pos)]
-        away_render = [(x + 0.7 * math.cos(f * 0.65 + i * 1.1),
-                        y + 0.5 * math.sin(f * 0.55 + i * 1.9))
-                       for i, (x, y) in enumerate(self._away_pos)]
-        ball_render = (self._ball[0] + 0.8 * math.sin(f * 0.8),
-                       self._ball[1] + 0.5 * math.cos(f * 0.7))
-        pitch = render_tactical_pitch(home_render, away_render, ball_render)
+        pitch = render_tactical_pitch(self._home_pos, self._away_pos, self._ball,
+                                      self._grid_w, self._grid_h)
         self.query_one("#ml-pitch", Static).update(Text.from_ansi(pitch))
+
+    # -- events --------------------------------------------------------------------
 
     def _apply_event(self, event) -> None:
         self._revealed += 1
@@ -285,57 +408,192 @@ class MatchLiveScreen(Screen):
             self._phase = "home"
         elif event.team == self.away_name and event.kind in ("goal", "save", "miss", "decision"):
             self._phase = "away"
-        self._home_targets, self._away_targets, self._ball_target, _ = tactical_targets(
-            self.home_xi, self.away_xi, event, self._phase)
+        self._ball_target = _event_ball_target(event, self._phase, self._grid_w, self._grid_h)
+        self._state = "event"
+        hold = _HOLD_SECONDS.get(event.kind, _DEFAULT_HOLD)
+        self._state_until = self._t + hold
+        self._next_reveal_t = self._t + hold
         feed = self.query_one("#ml-feed", RichLog)
         style = {"goal": "bold green", "red_card": "bold red", "yellow_card": "yellow",
                  "decision": "magenta", "save": "yellow", "miss": "red"}.get(event.kind)
         for line in event.text.splitlines():
             feed.write(Text(line, style=style) if style else line)
 
+    # -- continuous play model -------------------------------------------------------
+
+    def _side_positions(self, side: str):
+        return self._home_pos if side == "home" else self._away_pos
+
+    def _side_xi(self, side: str):
+        return self._home_xi if side == "home" else self._away_xi
+
+    def _pick_receiver(self, side: str, from_idx: int):
+        positions = self._side_positions(side)
+        fx, fy = positions[from_idx]
+        goal_y = 1 if side == "home" else self._grid_h - 2
+        scored = []
+        for i, (x, y) in enumerate(positions):
+            if i == from_idx:
+                continue
+            dist = math.hypot(x - fx, y - fy)
+            progress = (fy - y) if side == "home" else (y - fy)
+            towards_goal = abs(y - goal_y)
+            score = dist - progress * 1.4 + towards_goal * 0.15
+            scored.append((score, i))
+        scored.sort()
+        # Variety: usually one of the best options (forward/safe), sometimes
+        # a switch of play to the far side so the ball travels wide.
+        if scored and random.random() < 0.22:
+            widest = max(scored, key=lambda s: abs(positions[s[1]][0] - fx))
+            return widest[1]
+        best_four = [i for _s, i in scored[:4]]
+        return random.choice(best_four) if best_four else from_idx
+
+    def _start_pass(self) -> None:
+        side = self._phase
+        receiver = self._pick_receiver(side, self._carrier_idx)
+        self._pass_from = self._ball
+        self._pass_to = (side, receiver)
+        self._pass_t0 = self._t
+        self._carrier_side, self._carrier_idx = side, receiver
+        self._next_pass_t = self._t + random.uniform(0.9, 1.7)
+
+    def _carrier_ball_pos(self):
+        positions = self._side_positions(self._carrier_side)
+        cx, cy = positions[self._carrier_idx]
+        # Dribble slightly ahead of the carrier toward the attacking goal.
+        if self._pass_to is not None:
+            side, idx = self._pass_to
+            tx, ty = self._side_positions(side)[idx]
+            frac = min(1.0, (self._t - self._pass_t0) / 0.35)
+            return (self._pass_from[0] + (tx - self._pass_from[0]) * frac,
+                    self._pass_from[1] + (ty - self._pass_from[1]) * frac)
+        dir_y = -1.5 if self._carrier_side == "home" else 1.5
+        return (cx + 0.8 * math.sin(self._t * 2.2), cy + dir_y + 0.5 * math.cos(self._t * 1.7))
+
+    def _compute_targets(self):
+        """Per-frame desired positions: base + drift + shape shift toward ball."""
+
+        def targets_for(side, xi, positions):
+            attacking = side == self._phase
+            direction = -1 if side == "home" else 1
+            # Nearest opponent chases the ball a little (pressing/tracking).
+            out = []
+            for i, player in enumerate(xi):
+                bx, by = player["_base"]
+                group = _SLOT_GROUPS.get(player.get("_slot") or player["position"], "MID")
+                push = {"FWD": 3.0, "MID": 2.0, "DEF": 0.7, "GK": 0.0}[group] if attacking else \
+                    {"FWD": 0.4, "MID": 0.8, "DEF": 1.8, "GK": 0.0}[group]
+                t = self._t
+                drift_x = 1.5 * math.sin(t * 0.9 + i * 1.7 + (0 if side == "home" else 2.0))
+                drift_y = 1.1 * math.cos(t * 0.75 + i * 1.3 + (0 if side == "home" else 1.0))
+                ball_pull_x = (self._ball[0] - self._grid_w / 2) * 0.10
+                x = bx + drift_x + ball_pull_x
+                y = by + direction * push + drift_y
+                if self._state == "kickoff":
+                    x, y = bx + drift_x * 0.3, by + drift_y * 0.3
+                if i == self._carrier_idx and side == self._carrier_side and self._state == "open":
+                    # Ball carrier runs at the defence.
+                    y += direction * 1.2
+                out.append((max(1.0, min(self._grid_w - 2, x)), max(1.0, min(self._grid_h - 2, y))))
+            return out
+
+        home_t = targets_for("home", self._home_xi, self._home_pos)
+        away_t = targets_for("away", self._away_xi, self._away_pos)
+        # Closest defender on each side steps toward the ball.
+        for side, targets, positions in (("home", home_t, self._home_pos), ("away", away_t, self._away_pos)):
+            if positions:
+                nearest = min(range(len(positions)),
+                              key=lambda i: (positions[i][0] - self._ball[0]) ** 2
+                              + (positions[i][1] - self._ball[1]) ** 2)
+                tx, ty = targets[nearest]
+                targets[nearest] = (tx + (self._ball[0] - tx) * 0.22,
+                                    ty + (self._ball[1] - ty) * 0.22)
+        return home_t, away_t
+
+    def _glide(self, positions, targets, dt: float):
+        k = min(1.0, dt * 4.5)
+        return [(x + (tx - x) * k, y + (ty - y) * k)
+                for (x, y), (tx, ty) in zip(positions, targets)]
+
+    # -- frame loop ------------------------------------------------------------------
+
     def _advance_frame(self) -> None:
+        now = time.monotonic()
+        dt_real = now - self._last_tick
+        self._last_tick = now
         if self._paused:
             return
         self._frame += 1
-        # Still animating toward the current targets?
-        def settled(current, targets):
-            return all(abs(c[0] - t[0]) < 0.6 and abs(c[1] - t[1]) < 0.6
-                       for c, t in zip(current, targets))
+        dt = min(0.1, max(0.0, dt_real)) * self._speed
+        self._t += dt
 
-        animating = not (settled(self._home_pos, self._home_targets)
-                         and settled(self._away_pos, self._away_targets)
-                         and abs(self._ball[0] - self._ball_target[0]) < 0.6
-                         and abs(self._ball[1] - self._ball_target[1]) < 0.6)
-        if animating:
-            def lerp(current, targets):
-                return [(c[0] + (t[0] - c[0]) * 0.45, c[1] + (t[1] - c[1]) * 0.45)
-                        for c, t in zip(current, targets)]
-            self._home_pos = lerp(self._home_pos, self._home_targets)
-            self._away_pos = lerp(self._away_pos, self._away_targets)
-            self._ball = (self._ball[0] + (self._ball_target[0] - self._ball[0]) * 0.5,
-                          self._ball[1] + (self._ball_target[1] - self._ball[1]) * 0.5)
-            self._render_all()
-            return
-        # Reveal next event(s) from the stream.
-        revealed_any = False
-        for _ in range(max(1, self._speed)):
-            try:
-                event = self._queue.get_nowait()
-            except queue.Empty:
-                break
-            self._apply_event(event)
-            revealed_any = True
-        if revealed_any:
-            self._render_all()
-            return
-        # Nothing queued right now: keep the pitch breathing (idle drift)
-        # while the engine waits on the next event / a decision.
+        # State transitions.
+        if self._state == "event" and self._t >= self._state_until:
+            # Was the held event a goal? Reset to the centre spot.
+            if self._minute_label and self._ball_target[1] in (1, self._grid_h - 2):
+                self._state = "kickoff"
+                self._ball_target = (self._grid_w // 2, self._grid_h // 2)
+                self._state_until = self._t + 0.9
+                self._next_reveal_t = self._t + 0.9
+            else:
+                self._state = "open"
+                self._pass_to = None
+                self._next_pass_t = self._t + 0.4
+                self._carrier_side = self._phase
+                positions = self._side_positions(self._phase)
+                self._carrier_idx = min(range(len(positions)),
+                                        key=lambda i: (positions[i][0] - self._ball[0]) ** 2
+                                        + (positions[i][1] - self._ball[1]) ** 2)
+        elif self._state == "kickoff" and self._t >= self._state_until:
+            self._state = "open"
+            self._pass_to = None
+            self._carrier_side = self._phase
+            self._carrier_idx = 6
+            self._next_pass_t = self._t + 0.7
+
+        # Reveal the next event when its turn comes.
+        if self._t >= self._next_reveal_t:
+            revealed = 0
+            while revealed < max(1, self._speed):
+                try:
+                    event = self._queue.get_nowait()
+                except queue.Empty:
+                    break
+                self._apply_event(event)
+                revealed += 1
+                if self._state == "event":
+                    break  # one dramatic moment at a time at 1x-2x; speed handled by holds
+            if revealed:
+                self._next_reveal_t = max(self._next_reveal_t, self._state_until)
+
+        # Open play: pass/dribble the ball around.
+        if self._state == "open":
+            if self._pass_to is not None and self._t - self._pass_t0 >= 0.35:
+                self._pass_to = None
+            if self._t >= self._next_pass_t:
+                self._start_pass()
+            self._ball_target = self._carrier_ball_pos()
+        elif self._state == "kickoff":
+            self._ball_target = (self._grid_w // 2, self._grid_h // 2)
+
+        # Glide players and ball toward their targets.
+        home_t, away_t = self._compute_targets()
+        self._home_pos = self._glide(self._home_pos, home_t, dt)
+        self._away_pos = self._glide(self._away_pos, away_t, dt)
+        ball_k = min(1.0, dt * (7.0 if self._state == "open" else 4.0))
+        self._ball = (self._ball[0] + (self._ball_target[0] - self._ball[0]) * ball_k,
+                      self._ball[1] + (self._ball_target[1] - self._ball[1]) * ball_k)
         self._render_all()
-        # Finished?
-        if self._finished_result is not None:
+
+        # Finished? Enable Continue once every event has been shown and
+        # the final moment has settled.
+        if self._finished_result is not None and self._finished_at_t is None:
             total = len(self._finished_result.events)
             if self._revealed >= total:
-                self.query_one("#ml-continue-btn", Button).disabled = False
+                self._finished_at_t = self._t
+        if self._finished_at_t is not None and self._t >= self._finished_at_t + 0.4:
+            self.query_one("#ml-continue-btn", Button).disabled = False
 
     def _skip_to_end(self) -> None:
         while True:
@@ -344,9 +602,14 @@ class MatchLiveScreen(Screen):
             except queue.Empty:
                 break
             self._apply_event(event)
-        self._home_pos = [(float(x), float(y)) for x, y in self._home_targets]
-        self._away_pos = [(float(x), float(y)) for x, y in self._away_targets]
+        self._home_pos = [(float(x), float(y)) for x, y in
+                          _base_positions(self.home_xi, self._home_formation,
+                                          grid_w=self._grid_w, grid_h=self._grid_h)]
+        self._away_pos = [(float(x), float(y)) for x, y in
+                          _base_positions(self.away_xi, self._away_formation, mirror=True,
+                                          grid_w=self._grid_w, grid_h=self._grid_h)]
         self._ball = (float(self._ball_target[0]), float(self._ball_target[1]))
+        self._state = "open"
         if self._finished_result is not None:
             self.query_one("#ml-continue-btn", Button).disabled = False
         self._render_all()
