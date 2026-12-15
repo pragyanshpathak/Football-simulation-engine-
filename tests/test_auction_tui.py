@@ -1,9 +1,17 @@
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 from textual.widgets import Button, DataTable, Input, Select, Static
 
 from tui.app import FootballApp
-from tui.auction_room import AuctionDashboardScreen, AuctionRoomScreen, AuctionStatsScreen
+from tui.auction_room import (
+    AuctionDashboardScreen,
+    AuctionLoadScreen,
+    AuctionRoomScreen,
+    AuctionStatsScreen,
+)
 from tui.auction_setup import AuctionSetupScreen
 
 
@@ -99,6 +107,29 @@ class AuctionPilotTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotEqual(content.styles.display, "none")
             summary = str(app.screen.query_one("#ad-summary", Static).render())
             self.assertIn("Budget left", summary)
+
+    async def test_save_from_room_writes_file_and_load_screen_lists_it(self):
+        app = FootballApp()
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch("auction.savegame.get_auction_save_dir", return_value=Path(tmp)):
+                async with app.run_test(size=(140, 50)) as pilot:
+                    room = await self._start_two_human_game(pilot, app)
+                    room.query_one("#ar-save-btn", Button).press()
+                    await pilot.pause()
+                    await pilot.pause()
+                    app.screen.query_one("#asv-name", Input).value = "pilot-save"
+                    app.screen.query_one("#asv-save-btn", Button).press()
+                    await pilot.pause()
+                    await pilot.pause()
+                    saved = Path(tmp) / "pilot-save.json"
+                    self.assertTrue(saved.exists())
+
+                    app.push_screen(AuctionLoadScreen())
+                    await pilot.pause()
+                    await pilot.pause()
+                    self.assertIsInstance(app.screen, AuctionLoadScreen)
+                    table = app.screen.query_one("#al-table", DataTable)
+                    self.assertEqual(table.row_count, 1)
 
     async def test_stats_screen_lists_all_managers(self):
         app = FootballApp()

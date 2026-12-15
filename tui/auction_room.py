@@ -13,15 +13,40 @@ import random
 from rich.text import Text
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical, VerticalScroll
-from textual.screen import Screen
+from textual.screen import ModalScreen, Screen
 from textual.widgets import Button, DataTable, Footer, Header, Input, Label, Select, Static
 
 from auction.ai import AuctionAI
 from auction.engine import AuctionEngine, AuctionError
 from auction.models import FORMAT_FREE, FORMAT_TURN
+from auction.savegame import AuctionSaveError
+from auction.savegame import load_game as load_auction_game
+from auction.savegame import list_saves
+from auction.savegame import save_game as save_auction_game
 from auction.stats import compare_managers, compute_manager_stats
 
 _GROUP_ORDER = {"GK": 0, "DEF": 1, "MID": 2, "FWD": 3}
+
+
+class AuctionSaveModal(ModalScreen[str | None]):
+    """Ask for a save name; empty string means 'use automatic name'."""
+
+    def compose(self) -> ComposeResult:
+        with Vertical(classes="modal-overlay"):
+            with Vertical(classes="modal-dialog"):
+                yield Label("SAVE AUCTION GAME", classes="modal-title")
+                yield Input("", placeholder="Save name (blank = automatic)", id="asv-name")
+                yield Static("Saved in Documents/FootballGameSaves/AuctionSaves",
+                             classes="muted-text")
+                with Horizontal(classes="toolbar"):
+                    yield Button("Save", variant="success", id="asv-save-btn")
+                    yield Button("Cancel", id="asv-cancel-btn")
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "asv-save-btn":
+            self.dismiss(str(self.query_one("#asv-name", Input).value or ""))
+        elif event.button.id == "asv-cancel-btn":
+            self.dismiss(None)
 
 
 def _eur(amount: int | None) -> str:
@@ -76,6 +101,7 @@ class AuctionRoomScreen(Screen):
                 yield Button("Nominate Next Player", variant="primary", id="ar-start-btn")
                 yield Button("Manager Dashboard", id="ar-dashboard-btn")
                 yield Button("All Managers / Stats", id="ar-stats-btn")
+                yield Button("Save Game", id="ar-save-btn")
                 yield Button("Back", id="ar-back-btn")
             with Vertical(classes="panel"):
                 yield Label("MANAGERS", classes="panel-title")
@@ -144,6 +170,15 @@ class AuctionRoomScreen(Screen):
             self.notify(f"Sold: {lot.player.name} to {winner.name} for {_eur(lot.winning_price_eur)}")
         else:
             self.notify(f"Unsold: {lot.player.name}", severity="warning")
+
+    def _on_save_name(self, result: str | None) -> None:
+        if result is None:  # cancelled
+            return
+        try:
+            path = save_auction_game(self.engine, result or None)
+            self.notify(f"Game saved as {path.name}")
+        except (AuctionSaveError, OSError) as exc:
+            self.notify(f"Save failed: {exc}", severity="error")
 
     # -- actions ----------------------------------------------------------------
 
@@ -221,6 +256,8 @@ class AuctionRoomScreen(Screen):
                 self.app.push_screen(AuctionDashboardScreen(e))
             elif bid_id == "ar-stats-btn":
                 self.app.push_screen(AuctionStatsScreen(e))
+            elif bid_id == "ar-save-btn":
+                self.app.push_screen(AuctionSaveModal(), self._on_save_name)
         except AuctionError as exc:
             self.notify(str(exc), severity="error")
         self._refresh()
@@ -474,6 +511,61 @@ class AuctionStatsScreen(Screen):
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "as-back-btn":
             self.app.pop_screen()
+
+    def action_go_back(self) -> None:
+        self.app.pop_screen()
+
+
+class AuctionLoadScreen(Screen):
+    """List saved auction games and resume one (Phase 6)."""
+
+    BINDINGS = [("escape", "go_back", "Back")]
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._entries: list[dict] = []
+
+    def compose(self) -> ComposeResult:
+        yield Header(show_clock=True)
+        with VerticalScroll():
+            with Vertical(classes="panel"):
+                yield Label("LOAD SAVED AUCTION", classes="panel-title")
+                yield DataTable(id="al-table")
+            with Horizontal(classes="toolbar"):
+                yield Button("Load Selected", variant="success", id="al-load-btn")
+                yield Button("Back", id="al-back-btn")
+        yield Footer()
+
+    def on_mount(self) -> None:
+        table = self.query_one("#al-table", DataTable)
+        table.add_columns("File", "Saved", "Managers", "Style", "Status")
+        self._entries = list_saves()
+        for entry in self._entries:
+            status = entry["error"] or "OK"
+            table.add_row(entry["filename"], str(entry["saved_on"]),
+                          str(entry["manager_count"]), str(entry["format"]), status)
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "al-back-btn":
+            self.app.pop_screen()
+        elif event.button.id == "al-load-btn":
+            if not self._entries:
+                self.notify("No saved auction games found.", severity="warning")
+                return
+            row = self.query_one("#al-table", DataTable).cursor_row
+            if row is None or not (0 <= row < len(self._entries)):
+                self.notify("Select a save row first.", severity="warning")
+                return
+            entry = self._entries[row]
+            if entry["error"]:
+                self.notify(f"Cannot load corrupt save: {entry['error']}", severity="error")
+                return
+            try:
+                engine = load_auction_game(entry["path"])
+            except AuctionSaveError as exc:
+                self.notify(str(exc), severity="error")
+                return
+            self.app.push_screen(AuctionRoomScreen(engine))
 
     def action_go_back(self) -> None:
         self.app.pop_screen()

@@ -1,8 +1,9 @@
 """Multiplayer Auction Mode package.
 
-Phase 1-2 provide the player pool and the pure auction engine.
-UI (Phase 5), AI managers (Phase 4), trading (Phase 7), tournament
-(Phase 8), saves (Phase 6) and networking (Phase 9) build on these.
+Pool + engine (Phases 1-2), squad/finance/stats (Phase 3), AI managers
+(Phase 4), TUI screens in ``tui/auction_*.py`` (Phase 5), and versioned
+save/resume (Phase 6, ``auction.savegame``). Trading (Phase 7),
+tournament (Phase 8) and networking (Phase 9) build on these.
 """
 
 from auction.ai import PERSONALITIES, AuctionAI
@@ -22,6 +23,9 @@ from auction.models import (
     position_group,
 )
 from auction.pool import PlayerPool, build_pool
+from auction.savegame import AuctionSaveError, get_auction_save_dir, list_saves
+from auction.savegame import load_game as load_auction_game
+from auction.savegame import save_game as save_auction_game
 
 __all__ = [
     "FORMAT_FREE",
@@ -30,6 +34,7 @@ __all__ = [
     "AuctionAI",
     "AuctionEngine",
     "AuctionError",
+    "AuctionSaveError",
     "AuctionSettings",
     "Bid",
     "HistoryEvent",
@@ -46,10 +51,14 @@ __all__ = [
     "can_afford",
     "compare_managers",
     "compute_manager_stats",
+    "get_auction_save_dir",
     "is_squad_complete",
+    "list_saves",
+    "load_auction_game",
     "market_indicators",
     "position_group",
     "positional_counts",
     "positional_gaps",
+    "save_auction_game",
     "squad_value_eur",
 ]

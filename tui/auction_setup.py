@@ -94,6 +94,7 @@ class AuctionSetupScreen(Screen):
                 yield from (_manager_row(i) for i in range(8))
             with Horizontal(classes="toolbar"):
                 yield Button("Start Auction", variant="success", id="au-start-btn")
+                yield Button("Load Saved Auction", id="au-load-btn")
                 yield Button("Back", id="au-back-btn")
         yield Footer()
 
@@ -126,6 +127,11 @@ class AuctionSetupScreen(Screen):
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "au-back-btn":
             self.app.pop_screen()
+            return
+        if event.button.id == "au-load-btn":
+            from tui.auction_room import AuctionLoadScreen
+
+            self.app.push_screen(AuctionLoadScreen())
             return
         if event.button.id != "au-start-btn":
             return
