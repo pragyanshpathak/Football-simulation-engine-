@@ -270,7 +270,7 @@ Input, Select {
 }
 
 /* Squad Pitch View */
-#sq-pitch-view {
+#sq-pitch-view, #ap-pitch {
     width: 86;
     max-width: 100%;
     height: auto;

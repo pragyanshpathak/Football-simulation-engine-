@@ -23,7 +23,9 @@ from auction.savegame import AuctionSaveError
 from auction.savegame import load_game as load_auction_game
 from auction.savegame import list_saves
 from auction.savegame import save_game as save_auction_game
+from auction.models import position_group
 from auction.stats import compare_managers, compute_manager_stats
+from tui.pitch_view import FORMATIONS, formation_slots, render_pitch_text
 
 _GROUP_ORDER = {"GK": 0, "DEF": 1, "MID": 2, "FWD": 3}
 
@@ -55,6 +57,53 @@ def _eur(amount: int | None) -> str:
     if abs(amount) >= 1_000_000:
         return f"€{amount / 1_000_000:,.1f}M"
     return f"€{amount:,}"
+
+
+def _slot_group(slot: str) -> str:
+    return "FWD" if slot == "CF" else position_group(slot)
+
+
+def display_xi(squad, formation: str = "4-3-3"):
+    """Best-XI assignment for pitch display from an auction squad.
+
+    Returns (xi_dicts, bench) where xi_dicts are manager-career-style
+    player dicts in formation-slot order. Slots are filled by exact
+    position first, then by position group, then by any remaining player
+    (highest OVR first at each step) -- so partial squads mid-auction
+    still show every bought player on the pitch. Display only; the
+    manual XI picker arrives with the tournament phase.
+    """
+    slots = formation_slots(formation)
+    remaining = list(squad)
+    assigned: list = [None] * len(slots)
+
+    def pick(predicate):
+        candidates = [p for p in remaining if predicate(p)]
+        if not candidates:
+            return None
+        best = max(candidates, key=lambda p: (p.rating, p.name))
+        remaining.remove(best)
+        return best
+
+    for pass_no in range(3):
+        for i, slot in enumerate(slots):
+            if assigned[i] is not None:
+                continue
+            if pass_no == 0:
+                chosen = pick(lambda p, s=slot: p.position == s or (s == "CF" and p.position == "ST"))
+            elif pass_no == 1:
+                chosen = pick(lambda p, s=slot: p.group == _slot_group(s))
+            else:
+                chosen = pick(lambda p: True)
+            if chosen is not None:
+                assigned[i] = (slot, chosen)
+
+    xi_dicts = [
+        {"name": p.name, "rating": p.rating, "is_starting": True, "formation_position": slot}
+        for slot, p in (a for a in assigned if a is not None)
+    ]
+    bench = sorted(remaining, key=lambda p: -p.rating)
+    return xi_dicts, bench
 
 
 class AuctionRoomScreen(Screen):
@@ -100,6 +149,7 @@ class AuctionRoomScreen(Screen):
             with Horizontal(classes="toolbar"):
                 yield Button("Nominate Next Player", variant="primary", id="ar-start-btn")
                 yield Button("Manager Dashboard", id="ar-dashboard-btn")
+                yield Button("Team Pitch View", id="ar-pitch-btn")
                 yield Button("All Managers / Stats", id="ar-stats-btn")
                 yield Button("Save Game", id="ar-save-btn")
                 yield Button("Back", id="ar-back-btn")
@@ -254,6 +304,8 @@ class AuctionRoomScreen(Screen):
                 self._process_ai()
             elif bid_id == "ar-dashboard-btn":
                 self.app.push_screen(AuctionDashboardScreen(e))
+            elif bid_id == "ar-pitch-btn":
+                self.app.push_screen(AuctionPitchScreen(e))
             elif bid_id == "ar-stats-btn":
                 self.app.push_screen(AuctionStatsScreen(e))
             elif bid_id == "ar-save-btn":
@@ -393,6 +445,7 @@ class AuctionDashboardScreen(Screen):
                     yield Label("SQUAD", classes="panel-title")
                     yield DataTable(id="ad-squad-table")
             with Horizontal(classes="toolbar"):
+                yield Button("View Pitch", id="ad-pitch-btn")
                 yield Button("Back to Auction", id="ad-back-btn")
         yield Footer()
 
@@ -462,7 +515,9 @@ class AuctionDashboardScreen(Screen):
             self._apply_manager(str(event.value))
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
-        if event.button.id == "ad-reveal-btn":
+        if event.button.id == "ad-pitch-btn":
+            self.app.push_screen(AuctionPitchScreen(self.engine, self._current_id))
+        elif event.button.id == "ad-reveal-btn":
             self.query_one("#ad-cover", Static).styles.display = "none"
             event.button.styles.display = "none"
             self.query_one("#ad-content", Vertical).styles.display = "block"
@@ -566,6 +621,74 @@ class AuctionLoadScreen(Screen):
                 self.notify(str(exc), severity="error")
                 return
             self.app.push_screen(AuctionRoomScreen(engine))
+
+    def action_go_back(self) -> None:
+        self.app.pop_screen()
+
+
+class AuctionPitchScreen(Screen):
+    """Pitch view of any manager's bought players (best XI auto-picked).
+
+    Works mid-auction with partial squads: every bought player is shown,
+    in his natural slot where possible. Manual XI selection arrives with
+    the tournament phase. Any manager's team can be viewed here.
+    """
+
+    BINDINGS = [("escape", "go_back", "Back")]
+
+    def __init__(self, engine: AuctionEngine, manager_id: str | None = None) -> None:
+        super().__init__()
+        self.engine = engine
+        self._current_id = manager_id or engine.managers[0].manager_id
+
+    def compose(self) -> ComposeResult:
+        e = self.engine
+        yield Header(show_clock=True)
+        with VerticalScroll():
+            with Vertical(classes="panel"):
+                yield Label("TEAM PITCH VIEW", classes="panel-title")
+                with Horizontal(classes="toolbar"):
+                    yield Select(
+                        [(f"{m.name} ({m.club_name})", m.manager_id) for m in e.managers],
+                        value=self._current_id, id="ap-manager-select", allow_blank=False)
+                    yield Select([(f, f) for f in FORMATIONS], value="4-3-3",
+                                 id="ap-formation-select", allow_blank=False)
+                yield Static("", id="ap-caption", classes="auction-info")
+                yield Static("", id="ap-pitch")
+                yield Static("", id="ap-bench", classes="auction-info")
+            with Horizontal(classes="toolbar"):
+                yield Button("Back", id="ap-back-btn")
+        yield Footer()
+
+    def on_mount(self) -> None:
+        self._refresh()
+
+    def on_select_changed(self, event: Select.Changed) -> None:
+        if event.select.id == "ap-manager-select" and event.value:
+            self._current_id = str(event.value)
+        self._refresh()
+
+    def _refresh(self) -> None:
+        e = self.engine
+        mgr = e.manager(self._current_id)
+        formation = str(self.query_one("#ap-formation-select", Select).value or "4-3-3")
+        xi_dicts, bench = display_xi(mgr.squad, formation)
+        self.query_one("#ap-caption", Static).update(
+            f"{mgr.name} ({mgr.club_name}) — {len(mgr.squad)} player(s) bought so far. "
+            f"Pitch shows the best XI in {formation} from those players.")
+        self.query_one("#ap-pitch", Static).update(render_pitch_text(xi_dicts, formation))
+        if not mgr.squad:
+            bench_text = "No players bought yet."
+        elif bench:
+            bench_text = "Not in the XI: " + ", ".join(
+                f"{p.name} ({p.rating} {p.position})" for p in bench)
+        else:
+            bench_text = "Bench: — (every bought player is in the XI)"
+        self.query_one("#ap-bench", Static).update(bench_text)
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "ap-back-btn":
+            self.app.pop_screen()
 
     def action_go_back(self) -> None:
         self.app.pop_screen()

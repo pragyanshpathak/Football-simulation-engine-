@@ -6,13 +6,50 @@ from unittest.mock import patch
 from textual.widgets import Button, DataTable, Input, Select, Static
 
 from tui.app import FootballApp
+from auction.models import PoolPlayer
 from tui.auction_room import (
     AuctionDashboardScreen,
     AuctionLoadScreen,
+    AuctionPitchScreen,
     AuctionRoomScreen,
     AuctionStatsScreen,
+    display_xi,
 )
 from tui.auction_setup import AuctionSetupScreen
+
+
+def _pool_player(name, position, group, rating):
+    return PoolPlayer(player_id=f"L::C::{name}", name=name, position=position,
+                      group=group, rating=rating, age=25, club="C", league="L",
+                      value_eur=10_000_000)
+
+
+class DisplayXiTests(unittest.TestCase):
+    def test_partial_squad_places_players_in_natural_slots(self):
+        squad = [
+            _pool_player("Star Striker", "ST", "FWD", 91),
+            _pool_player("Second Striker", "ST", "FWD", 85),
+            _pool_player("Safe Keeper", "GK", "GK", 84),
+        ]
+        xi, bench = display_xi(squad, "4-3-3")
+        by_slot = {d["formation_position"]: d["name"] for d in xi}
+        self.assertEqual(by_slot["GK"], "Safe Keeper")
+        self.assertEqual(by_slot["ST"], "Star Striker")
+        # Second striker fills a forward slot (LW) via group matching.
+        self.assertEqual(by_slot["LW"], "Second Striker")
+        self.assertEqual(bench, [])
+
+    def test_extra_players_go_to_bench_by_rating(self):
+        # 13 midfielders for 11 slots: top 11 are shown, weakest 2 bench.
+        squad = [_pool_player(f"Mid {i}", "CM", "MID", 80 + i) for i in range(13)]
+        xi, bench = display_xi(squad, "4-3-3")
+        self.assertEqual(len(xi), 11)
+        self.assertEqual([p.rating for p in bench], [81, 80])
+
+    def test_empty_squad(self):
+        xi, bench = display_xi([], "4-4-2")
+        self.assertEqual(xi, [])
+        self.assertEqual(bench, [])
 
 
 class AuctionPilotTests(unittest.IsolatedAsyncioTestCase):
@@ -130,6 +167,40 @@ class AuctionPilotTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIsInstance(app.screen, AuctionLoadScreen)
                     table = app.screen.query_one("#al-table", DataTable)
                     self.assertEqual(table.row_count, 1)
+
+    async def test_pitch_view_shows_each_managers_team(self):
+        app = FootballApp()
+        async with app.run_test(size=(140, 50)) as pilot:
+            room = await self._start_two_human_game(pilot, app)
+            engine = room.engine
+            gk = max((p for p in engine.pool.players if p.group == "GK"),
+                     key=lambda p: p.rating)
+            st = max((p for p in engine.pool.players if p.group == "FWD"),
+                     key=lambda p: p.rating)
+            engine.manager("m1").squad.extend([gk, st])
+
+            room.query_one("#ar-pitch-btn", Button).press()
+            await pilot.pause()
+            await pilot.pause()
+            self.assertIsInstance(app.screen, AuctionPitchScreen)
+            pitch_text = str(app.screen.query_one("#ap-pitch", Static).render())
+            self.assertIn("Formation: 4-3-3", pitch_text)
+            self.assertIn(gk.name, pitch_text)
+            self.assertIn(st.name, pitch_text)
+            self.assertIn("Legend:", pitch_text)
+
+            # Switch to the other manager: empty squad is handled.
+            app.screen.query_one("#ap-manager-select", Select).value = "m2"
+            await pilot.pause()
+            bench_text = str(app.screen.query_one("#ap-bench", Static).render())
+            self.assertIn("No players bought yet", bench_text)
+
+            # Formation switch re-renders.
+            app.screen.query_one("#ap-manager-select", Select).value = "m1"
+            app.screen.query_one("#ap-formation-select", Select).value = "4-4-2"
+            await pilot.pause()
+            pitch_text = str(app.screen.query_one("#ap-pitch", Static).render())
+            self.assertIn("Formation: 4-4-2", pitch_text)
 
     async def test_stats_screen_lists_all_managers(self):
         app = FootballApp()
