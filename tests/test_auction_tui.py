@@ -16,6 +16,7 @@ from tui.auction_room import (
     display_xi,
 )
 from tui.auction_setup import AuctionSetupScreen
+from tui.auction_online import AuctionOnlineMenuScreen, AuctionOnlineRoomScreen
 from tui.auction_tournament import AuctionTournamentScreen
 from tui.auction_trade import AuctionTradeScreen
 
@@ -264,6 +265,42 @@ class AuctionPilotTests(unittest.IsolatedAsyncioTestCase):
                 hub.query_one("#at-standings-table", DataTable).row_count, 4)
             info = str(hub.query_one("#at-info", Static).render())
             self.assertIn("Champion", info)
+
+    async def test_online_create_room_and_start_lot(self):
+        import asyncio
+
+        from auction.net.server import AuctionServer
+
+        with tempfile.TemporaryDirectory() as tmp:
+            server = AuctionServer(host="127.0.0.1", port=0, save_dir=tmp)
+            server.start()
+            try:
+                app = FootballApp()
+                async with app.run_test(size=(140, 50)) as pilot:
+                    app.push_screen(AuctionOnlineMenuScreen())
+                    await pilot.pause()
+                    await pilot.pause()
+                    menu = app.screen
+                    self.assertIsInstance(menu, AuctionOnlineMenuScreen)
+                    menu.query_one("#ao-port", Input).value = str(server.port)
+                    menu.query_one("#ao-name", Input).value = "Pilot Host"
+                    menu.query_one("#ao-create-btn", Button).press()
+                    await pilot.pause()
+                    await pilot.pause()
+                    self.assertIsInstance(app.screen, AuctionOnlineRoomScreen)
+                    welcome = app.screen.welcome
+                    self.assertEqual(len(welcome["room_code"]), 6)
+                    self.assertIn(welcome["room_code"], server.rooms)
+
+                    app.screen.query_one("#aor-start-btn", Button).press()
+                    await asyncio.sleep(1.5)
+                    await pilot.pause()
+                    room = server.rooms[welcome["room_code"]]
+                    self.assertIsNotNone(room.engine.current_lot)
+                    player_text = str(app.screen.query_one("#aor-player", Static).render())
+                    self.assertIn("OVR", player_text)
+            finally:
+                server.stop()
 
     async def test_pitch_view_shows_each_managers_team(self):
         app = FootballApp()
