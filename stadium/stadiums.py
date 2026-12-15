@@ -17,6 +17,7 @@ The module is still fully ANSI‑only – no third‑party libraries required.
 """
 
 
+import math
 import random
 from typing import Dict, Tuple, Optional
 from stadium.colors import Colors
@@ -244,103 +245,6 @@ def get_default_stadium(team: str) -> Dict[str, object]:
 # Symmetric ASCII painters (private helpers)
 # -----------------------------------------------------------
 
-def _banner(title: str, width: int = 72) -> None:
-    print(f"{Colors.CYAN}{'=' * width}{Colors.RESET}")
-    print(f"{Colors.BOLD}{Colors.GREEN}{title.center(width)}{Colors.RESET}")
-    print(f"{Colors.CYAN}{'=' * width}{Colors.RESET}")
-
-
-# Each painter assumes the cursor is already on a fresh line
-
-def _paint_bowl():
-    # 13 rows – left/right mirrored
-    art = [
-        "           ╭──────────────────── STADIUM ROOF ────────────────────╮",
-        "        ╭─────────────────────────────╮   SCOREBOARD   ╭─────────────────────────────╮",
-        "     ╭───────────────────────────────────────────────────────────────────────────────╮",
-        "   ╭─╯  █████████████████████ CROWD █████████████████████  ╰─╮",
-        "  │   ██   [VIP]   ██         ██   [VIP]   ██    │",
-        "  │   ██████████████████████████████████████████████████   │",
-        "  │   ||               ┌───────────────────────────┐      │",
-        "  │   ||               |   ┌────┐       ┌────┐   |      │",
-        "  │   ||               |   |    |   ⚽   |    |   |      │",
-        "  │   ||               |   |    |       |    |   |      │",
-        "  │   ||               |   └────┘   ◯   └────┘   |      │",
-        "  │   ||               └───────────────────────────┘      │",
-        "   ╰─╮  █████████████████████ CROWD █████████████████████  ╭─╯",
-        "     ╰───────────────────────────────────────────────────────────────────────────────╯",
-    ]
-    for line in art:
-        # highlight semantics
-        line = line.replace("PITCH", f"{Colors.GREEN}PITCH{Colors.RESET}")
-        line = line.replace("██", f"{Colors.MAGENTA}██{Colors.RESET}")
-        line = line.replace("[VIP]", f"{Colors.MAGENTA}[VIP]{Colors.RESET}")
-        line = line.replace("SCOREBOARD", f"{Colors.YELLOW}SCOREBOARD{Colors.RESET}")
-        line = line.replace("||", f"{Colors.GREEN}")  # just colour left goal area
-        print(f"{Colors.CYAN}{line}{Colors.RESET}")
-
-
-def _paint_rectangle():
-    art = [
-        "╔══════════════════════════════════════════════════════════════╗",
-        "║  [VIP]                 ┌───────────────────────────┐         ║",
-        "║                        │          PITCH            │         ║",
-        "║  [VIP]                 └───────────────────────────┘   SCREENS║",
-        "╚══════════════════════════════════════════════════════════════╝",
-    ]
-    for line in art:
-        line = line.replace("PITCH", f"{Colors.GREEN}PITCH{Colors.RESET}")
-        line = line.replace("[VIP]", f"{Colors.MAGENTA}[VIP]{Colors.RESET}")
-        line = line.replace("SCREENS", f"{Colors.BLUE}SCREENS{Colors.RESET}")
-        print(f"{Colors.CYAN}{line}{Colors.RESET}")
-
-
-def _paint_iconic():
-    # A more elaborate 3‑tier circular display – still symmetrical
-    art = [
-        "                           ╔═════════════════════════╗                           ",
-        "                           ║     MAIN SCOREBOARD     ║                           ",
-        "╔══════════════════════════╩═══════════════════════════╩══════════════════════════╗",
-        "║ ██████████████████████████████████████████████████████████████████████████████ ║",
-        "║ ███                                                                   ███ ║",
-        "║ ███        [VIP]  UPPER RING – CROWD SURGE – [VIP]                   ███ ║",
-        "║ ███                                                                   ███ ║",
-        "║ ╠═════════════════════════════════════════════════════════════════════╣ ║",
-        "║ ███        MIDDLE RING – CORPORATES & BOXES                          ███ ║",
-        "║ ╠═════════════════════════════════════════════════════════════════════╣ ║",
-        "║ ███        LOWER RING – FANS CLOSE TO THE ACTION                     ███ ║",
-        "╚═════════════════════════════════════════════════════════════════════════╝",
-        "                ┌─────────────────────────────── PITCH ───────────────────────────────┐                ",
-        "                │      ┌────┐                                 ┌────┐      │                ",
-        "                │      |    |             ⚽                  |    |      │                ",
-        "                │      └────┘                                 └────┘      │                ",
-        "                └───────────────────────────────────────────────────────────┘                ",
-    ]
-    for line in art:
-        line = line.replace("PITCH", f"{Colors.GREEN}PITCH{Colors.RESET}")
-        line = line.replace("[VIP]", f"{Colors.MAGENTA}[VIP]{Colors.RESET}")
-        line = line.replace("SCOREBOARD", f"{Colors.YELLOW}SCOREBOARD{Colors.RESET}")
-        print(f"{Colors.CYAN}{line}{Colors.RESET}")
-
-
-# Map painters
-_painters = {
-    "Bowl": _paint_bowl,
-    "Rectangular": _paint_rectangle,
-    "Single‑tier": _paint_rectangle,
-    "Double‑tier": _paint_rectangle,
-    "Steep": _paint_rectangle,
-    "Flat": _paint_rectangle,
-    "Diamond": _paint_rectangle,
-    "Hexagon": _paint_rectangle,
-    "Iconic": _paint_iconic,  # template overrides shape
-}
-
-
-# -----------------------------------------------------------
-# Public API – DISPLAY VISUAL
-# -----------------------------------------------------------
-
 def get_or_create_stadium(team: str) -> Dict[str, object]:
     """Return the persisted stadium entry for *team*, creating one if absent."""
     if team not in stadiums:
@@ -348,30 +252,263 @@ def get_or_create_stadium(team: str) -> Dict[str, object]:
     return stadiums[team]
 
 
+def _clamp_level(value) -> int:
+    try:
+        return max(0, min(5, int(value)))
+    except (TypeError, ValueError):
+        return 1
+
+
+def render_stadium(stadium: Dict[str, object]) -> str:
+    """Render the stadium as a level-aware side-elevation ASCII picture.
+
+    Every upgradeable feature visibly changes its part of the drawing:
+    roof coverage (roof), floodlight pylons/rays (lighting), big-screen
+    size (screens), crowd density (capacity level), lit VIP windows
+    (vip_boxes), speaker notes (sound_system) and pitch stripes/lines
+    (pitch_quality). Stand shape changes the stand profile. Returns
+    ANSI-coloured text (the TUI strips ANSI for display; the console
+    gets the colours).
+    """
+    width = 78
+    shape = str(stadium.get("stand_shape", "Bowl"))
+    template = str(stadium.get("template", "Medium"))
+    level = _clamp_level(stadium.get("level", 1)) or 1
+    roof_lvl = _clamp_level(stadium.get("roof", 1))
+    lighting_lvl = _clamp_level(stadium.get("lighting", 1))
+    screens_lvl = _clamp_level(stadium.get("screens", 1))
+    vip_lvl = _clamp_level(stadium.get("vip_boxes", 1))
+    sound_lvl = _clamp_level(stadium.get("sound_system", 1))
+    pitch_lvl = _clamp_level(stadium.get("pitch_quality", 1))
+    if template == "Iconic":
+        shape = "Bowl"
+        roof_lvl = max(roof_lvl, 3)
+        screens_lvl = max(screens_lvl, 3)
+
+    stand_h = 7 if shape == "Flat" else 11 if shape == "Steep" else 9
+    stand_top = 7
+    pitch_top = stand_top + stand_h + 1
+    total_rows = pitch_top + 5
+    grid = [[" "] * width for _ in range(total_rows)]
+    colors = [[""] * width for _ in range(total_rows)]
+
+    def put(x, y, ch, color=""):
+        if 0 <= x < width and 0 <= y < total_rows:
+            grid[y][x] = ch
+            colors[y][x] = color
+
+    def put_text(x, y, text, color=""):
+        for i, ch in enumerate(text):
+            put(x + i, y, ch, color)
+
+    def hline(x1, x2, y, ch, color=""):
+        for x in range(min(x1, x2), max(x1, x2) + 1):
+            put(x, y, ch, color)
+
+    def inset_at(row_idx: int) -> int:
+        frac = row_idx / max(1, stand_h - 1)
+        if shape == "Rectangular":
+            return 4
+        if shape == "Steep":
+            return 2 + round(9 * frac)
+        if shape == "Flat":
+            return 7 + round(2 * frac)
+        if shape == "Diamond":
+            return 10 - round(6 * math.sin(math.pi * frac))
+        if shape == "Hexagon":
+            return 9 if row_idx in (0, stand_h - 1) else 4
+        if shape == "Single‑tier":
+            return 5 + round(3 * frac)
+        # Bowl / Double-tier / Iconic default: gentle bowl curve.
+        return 3 + round(6 * (frac ** 1.5))
+
+    def corners(row_idx: int):
+        if shape == "Rectangular":
+            return ("┌", "┐") if row_idx == 0 else ("└", "┘") if row_idx == stand_h - 1 else ("│", "│")
+        if shape == "Hexagon":
+            if row_idx == 0:
+                return ("╱", "╲")
+            if row_idx == stand_h - 1:
+                return ("╲", "╱")
+            return ("│", "│")
+        if shape == "Diamond" and row_idx == stand_h // 2:
+            return ("◆", "◆")
+        if row_idx == 0:
+            return ("╭", "╮")
+        if row_idx == stand_h - 1:
+            return ("╰", "╯")
+        return ("│", "│")
+
+    left_top = inset_at(0)
+    right_top = width - 1 - inset_at(0)
+
+    # Roof arc (rows 1-2): coverage grows with roof level.
+    if roof_lvl >= 1:
+        roof_y = 2
+        if roof_lvl >= 3:
+            put(left_top - 1, roof_y, "╭", Colors.WHITE)
+            put(right_top + 1, roof_y, "╮", Colors.WHITE)
+            hline(left_top, right_top, roof_y, "─", Colors.WHITE)
+            if roof_lvl >= 4:
+                hline(left_top + 2, right_top - 2, roof_y + 1, "─", Colors.WHITE)
+        elif roof_lvl == 2:
+            hline(left_top - 1, left_top + 14, roof_y, "─", Colors.WHITE)
+            hline(right_top - 14, right_top + 1, roof_y, "─", Colors.WHITE)
+            put(left_top - 1, roof_y, "╭", Colors.WHITE)
+            put(right_top + 1, roof_y, "╮", Colors.WHITE)
+        else:  # level 1: small corner caps only
+            hline(left_top - 1, left_top + 6, roof_y, "─", Colors.WHITE)
+            hline(right_top - 6, right_top + 1, roof_y, "─", Colors.WHITE)
+
+    # Floodlight pylons at both top corners; brighter/taller with level.
+    lamp_chars = {0: "·", 1: "✦", 2: "✳", 3: "✺", 4: "✺", 5: "✺"}
+    for side_x, inward in ((1, 1), (width - 2, -1)):
+        top_y = max(1, 4 - lighting_lvl) if lighting_lvl >= 3 else 4
+        put(side_x, top_y, lamp_chars[lighting_lvl], Colors.BRIGHT_YELLOW if lighting_lvl else "")
+        for y in range(top_y + 1, stand_top + 2):
+            put(side_x, y, "│", Colors.CYAN)
+        if lighting_lvl >= 3:
+            for step in range(1, 4):
+                put(side_x + inward * step, stand_top - 1 + step, "·", Colors.BRIGHT_YELLOW)
+                if lighting_lvl >= 5:
+                    put(side_x + inward * (step + 2), stand_top - 1 + step, "·", Colors.BRIGHT_YELLOW)
+
+    # Big screen centred above the stands, sized by screens level.
+    screen_w = {0: 0, 1: 16, 2: 22, 3: 28, 4: 34, 5: 40}[screens_lvl]
+    if screen_w:
+        sx = (width - screen_w) // 2
+        sy = 3
+        put(sx, sy, "╔", Colors.BLUE)
+        put(sx + screen_w - 1, sy, "╗", Colors.BLUE)
+        hline(sx + 1, sx + screen_w - 2, sy, "═", Colors.BLUE)
+        for yy in (sy + 1, sy + 2):
+            put(sx, yy, "║", Colors.BLUE)
+            put(sx + screen_w - 1, yy, "║", Colors.BLUE)
+        put(sx, sy + 3, "╚", Colors.BLUE)
+        put(sx + screen_w - 1, sy + 3, "╝", Colors.BLUE)
+        hline(sx + 1, sx + screen_w - 2, sy + 3, "═", Colors.BLUE)
+        label = "⚽ LIVE"
+        put_text(sx + max(1, (screen_w - len(label)) // 2), sy + 1, label, Colors.YELLOW)
+        put_text(sx + max(1, (screen_w - 9) // 2), sy + 2, "★ ★ ★ ★ ★", Colors.YELLOW)
+
+    # Stands: tiers of crowd separated by the VIP band.
+    vip_row = 0 if shape == "Single‑tier" else 3
+    fill_fraction = [0.25, 0.45, 0.65, 0.85, 1.0][level - 1]
+    window_positions = list(range(14, width - 10, 6))
+    lit_windows = int(round(vip_lvl / 5 * len(window_positions))) if window_positions else 0
+    lit_set = set(window_positions[:: max(1, len(window_positions) // max(1, lit_windows))][:lit_windows]) \
+        if lit_windows and window_positions else set()
+    for r in range(stand_h):
+        inset = inset_at(r)
+        lx, rx = inset, width - 1 - inset
+        y = stand_top + r
+        lc, rc = corners(r)
+        put(lx, y, lc, Colors.CYAN)
+        put(rx, y, rc, Colors.CYAN)
+        if r == vip_row:
+            put_text(lx + 2, y, "VIP", Colors.YELLOW)
+            for x in range(lx + 6, rx):
+                if x in lit_set:
+                    put(x, y, "▦", Colors.YELLOW)
+                elif (x - lx) % 6 == 0:
+                    put(x, y, "▢", Colors.CYAN)
+                else:
+                    put(x, y, "─", Colors.CYAN)
+            continue
+        is_upper = r < vip_row
+        for x in range(lx + 1, rx):
+            if ((x * 7 + r * 13) % 20) < fill_fraction * 20:
+                ch = "▓" if is_upper else "█"
+                color = Colors.MAGENTA if ((x // 3) + r) % 2 == 0 else Colors.CYAN
+                if not is_upper and ((x // 4) + r) % 2 == 0:
+                    color = Colors.BLUE
+                put(x, y, ch, color)
+            else:
+                put(x, y, "·", Colors.BLUE)
+        # Speakers: ♪ at the walls on some rows, more with sound level.
+        if sound_lvl >= 1 and r in (2, 5, 8) and r < stand_h:
+            rows_needed = {1: {5}, 2: {5, 6}, 3: {4, 5, 6}, 4: {3, 4, 5, 6}, 5: {2, 3, 4, 5, 6}}[sound_lvl]
+            if r in rows_needed:
+                put(lx + 1, y, "♪", Colors.YELLOW)
+                put(rx - 1, y, "♪", Colors.YELLOW)
+
+    # Pitch with quality stripes and white markings.
+    px1, px2 = 8, width - 9
+    py = pitch_top
+    put(px1, py, "┌", Colors.WHITE)
+    put(px2, py, "┐", Colors.WHITE)
+    hline(px1 + 1, px2 - 1, py, "─", Colors.WHITE)
+    put(px1, py + 3, "└", Colors.WHITE)
+    put(px2, py + 3, "┘", Colors.WHITE)
+    hline(px1 + 1, px2 - 1, py + 3, "─", Colors.WHITE)
+    put_text((px1 + px2) // 2 - 2, py, "PITCH", Colors.GREEN)
+    stripe_chars = {0: (" ", "·"), 1: ("·", " "), 2: ("░", " "), 3: ("▒", "░"),
+                    4: ("▓", "▒"), 5: ("█", "▓")}
+    stripe_a, stripe_b = stripe_chars[pitch_lvl]
+    for yy in range(py + 1, py + 3):
+        for x in range(px1 + 1, px2):
+            band = (x - px1) // 5
+            if pitch_lvl <= 1 and ((x * 3 + yy * 7) % 9) != 0:
+                put(x, yy, " ")
+            else:
+                put(x, yy, stripe_a if band % 2 == 0 else stripe_b,
+                    Colors.BRIGHT_GREEN if band % 2 == 0 else Colors.GREEN)
+    mid_x = (px1 + px2) // 2
+    for yy in range(py + 1, py + 3):
+        put(mid_x, yy, "│", Colors.WHITE)
+    put(mid_x, py + 1, "○", Colors.WHITE)
+    for box_x, direction in ((px1 + 1, 1), (px2 - 1, -1)):
+        for yy in range(py + 1, py + 3):
+            put(box_x + direction * 9, yy, "│", Colors.WHITE)
+    put(px1 - 1, py + 1, "█", Colors.WHITE)
+    put(px1 - 1, py + 2, "█", Colors.WHITE)
+    put(px2 + 1, py + 1, "█", Colors.WHITE)
+    put(px2 + 1, py + 2, "█", Colors.WHITE)
+    hline(0, width - 1, total_rows - 1, "═", Colors.CYAN)
+
+    def render_row(y: int) -> str:
+        out = ""
+        current = None
+        for ch, color in zip(grid[y], colors[y]):
+            if color != current:
+                if current:
+                    out += Colors.RESET
+                if color:
+                    out += color
+                current = color
+            out += ch
+        if current:
+            out += Colors.RESET
+        return out
+
+    lines = []
+    name = str(stadium.get("name", "Stadium"))
+    lines.append(f"{Colors.BOLD}{Colors.GREEN}{name.center(width)}{Colors.RESET}")
+    meta = (f"Template: {template} | Shape: {shape} | "
+            f"Capacity: {int(stadium.get('capacity', 0) or 0):,} | Level: {'★' * level}{'☆' * (5 - level)}")
+    lines.append(f"{Colors.YELLOW}{meta.center(width)}{Colors.RESET}")
+    lines.append(f"{Colors.CYAN}{'═' * width}{Colors.RESET}")
+    lines.extend(render_row(y) for y in range(total_rows))
+    lines.append(f"{Colors.CYAN}{'═' * width}{Colors.RESET}")
+
+    def stars(value: int) -> str:
+        return "★" * value + "☆" * (5 - value)
+
+    lines.append(
+        f"{Colors.WHITE}Roof:{Colors.MAGENTA} {stars(roof_lvl)}{Colors.RESET}  "
+        f"{Colors.WHITE}Lighting:{Colors.CYAN} {stars(lighting_lvl)}{Colors.RESET}  "
+        f"{Colors.WHITE}Screens:{Colors.BLUE} {stars(screens_lvl)}{Colors.RESET}")
+    lines.append(
+        f"{Colors.WHITE}Sound:{Colors.YELLOW} {stars(sound_lvl)}{Colors.RESET}  "
+        f"{Colors.WHITE}VIP Boxes:{Colors.MAGENTA} {stars(vip_lvl)}{Colors.RESET}  "
+        f"{Colors.WHITE}Pitch:{Colors.GREEN} {stars(pitch_lvl)}{Colors.RESET}  "
+        f"{Colors.WHITE}Capacity:{Colors.YELLOW} {stars(level)}{Colors.RESET}")
+    return "\n".join(lines)
+
+
 def display_stadium_visual(team: str) -> None:
-    """Print a symmetric ASCII depiction of *team*'s stadium."""
-    stadium = get_or_create_stadium(team)
-
-    # Header
-    _banner(stadium["name"])
-    meta = (
-        f"Template: {stadium['template']} | Shape: {stadium.get('stand_shape', 'Bowl')} | "
-        f"Capacity: {stadium['capacity']:,} | Level: {stadium['level']}★"
-    )
-    print(f"{Colors.YELLOW}{meta}{Colors.RESET}")
-
-    # Visual body
-    painter_key = stadium.get("template") if stadium["template"] == "Iconic" else stadium.get("stand_shape", "Bowl")
-    _painters.get(painter_key, _paint_bowl)()
-
-    # Legend / footer
-    print(f"{Colors.CYAN}{'═' * 72}{Colors.RESET}")
-    print(f"{Colors.WHITE}Pitch Quality:   {Colors.GREEN}{'★' * stadium['pitch_quality']}{Colors.RESET}")
-    print(f"{Colors.WHITE}Sound System:    {Colors.YELLOW}{'★' * stadium['sound_system']}{Colors.RESET}")
-    print(f"{Colors.WHITE}Screens:         {Colors.BLUE}{'★' * stadium['screens']}{Colors.RESET}")
-    print(f"{Colors.WHITE}VIP Boxes:       {Colors.MAGENTA}{'★' * stadium['vip_boxes']}{Colors.RESET}")
-    print(f"{Colors.WHITE}Lighting:        {Colors.CYAN}{'★' * stadium['lighting']}{Colors.RESET}")
-    print(f"{Colors.WHITE}Roof:            {Colors.MAGENTA}{'★' * stadium['roof']}{Colors.RESET}")
+    """Print a level-aware ASCII elevation of *team*'s stadium."""
+    print(render_stadium(get_or_create_stadium(team)))
 
 
 # -----------------------------------------------------------

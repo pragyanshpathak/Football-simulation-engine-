@@ -2329,6 +2329,15 @@ class ManagerDashboardScreen(Screen):
                 self.notify("Select a component row first.", severity="warning")
                 return
             comps[idx].level += 1
+            # Keep the stadium's canonical feature level in sync so the
+            # visual (and feature upgrades) reflect component upgrades.
+            _field_by_component = {
+                "Stand": "level", "Roof": "roof",
+                "Lighting": "lighting", "Scoreboard": "screens",
+            }
+            _field = _field_by_component.get(type(comps[idx]).__name__)
+            if _field:
+                st.get_or_create_stadium(self.managed_team)[_field] = min(5, comps[idx].level)
             self.notify(f"{comps[idx].name} upgraded to level {comps[idx].level}!", severity="information")
             self._refresh_stadium()
 
