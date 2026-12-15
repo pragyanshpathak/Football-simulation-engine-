@@ -371,12 +371,18 @@ def save_manager_save_file(payload: dict[str, Any], save_name: str | None, user_
 
 def run_detailed_match_structured(home: str, away: str, choice_handler=None,
                                   is_final: bool = False, managed_team: str | None = None,
-                                  on_event=None):
-    """Run the new attribute-based match engine; return DetailedMatchResult.
+                                  on_event=None, engine: str = "classic",
+                                  home_formation: str = "4-3-3", away_formation: str = "4-3-3",
+                                  on_snapshot=None, pace_fn=None):
+    """Run a detailed match engine; return DetailedMatchResult.
 
-    The engine is pure (no prints/sleeps/input), so no stdout capture or
-    monkeypatching is needed. ``choice_handler(event)`` may be sync or
-    async and returns the 1-based option index (or None).
+    ``engine="classic"`` is the minute-based probabilistic engine;
+    ``engine="spatial"`` is the tick-based 2D simulation (see
+    ``spatial_engine.py``) which additionally streams per-tick snapshots
+    via ``on_snapshot`` and can be paced in real time via ``pace_fn``
+    (returns a speed multiplier, 0 = hold) for live viewing.
+    ``choice_handler(event)`` may be sync or async and returns the
+    1-based option index (or None).
     """
     from match_engine import find_squad, simulate_match_detailed
 
@@ -388,12 +394,27 @@ def run_detailed_match_structured(home: str, away: str, choice_handler=None,
             return asyncio.run(result)
         return result
 
+    home_squad = find_squad(mm.real_squads, home)
+    away_squad = find_squad(mm.real_squads, away)
+    if engine == "spatial":
+        from spatial_engine import simulate_match_spatial
+
+        return simulate_match_spatial(
+            home_squad, away_squad, home, away,
+            home_formation=home_formation, away_formation=away_formation,
+            managed_team=managed_team or home,
+            choice_callback=bridge if choice_handler is not None else None,
+            decision_templates=mm.MATCH_EVENT_CHOICES,
+            on_event=on_event, on_snapshot=on_snapshot, pace_fn=pace_fn,
+        )
     return simulate_match_detailed(
-        find_squad(mm.real_squads, home), find_squad(mm.real_squads, away),
-        home, away, managed_team=managed_team or home,
+        home_squad, away_squad,
+        home, away, home_formation=home_formation, away_formation=away_formation,
+        managed_team=managed_team or home,
         choice_callback=bridge if choice_handler is not None else None,
         decision_templates=mm.MATCH_EVENT_CHOICES,
         on_event=on_event,
+        is_final=is_final,
     )
 
 

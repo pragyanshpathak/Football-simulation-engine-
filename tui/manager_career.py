@@ -1869,6 +1869,19 @@ class ManagerDashboardScreen(Screen):
     async def _run_detailed_worker(self, fixture: dict[str, Any]):
         self._app_loop = asyncio.get_running_loop()
         live_queue = getattr(self, "_live_queue", None)
+        home_formation = self.formation if fixture["home"] == self.managed_team else "4-3-3"
+        away_formation = self.formation if fixture["away"] == self.managed_team else "4-3-3"
+
+        def _pace():
+            screen = getattr(self, "_live_screen", None)
+            if screen is None:
+                return 1
+            return 0 if screen._paused else screen._speed
+
+        def _on_snapshot(snap):
+            if live_queue is not None:
+                live_queue.put(("tick", snap))
+
         return await asyncio.to_thread(
             helpers.run_detailed_match_structured,
             fixture["home"],
@@ -1877,6 +1890,11 @@ class ManagerDashboardScreen(Screen):
             False,
             self.managed_team,
             on_event=live_queue.put if live_queue is not None else None,
+            engine="spatial",
+            home_formation=home_formation,
+            away_formation=away_formation,
+            on_snapshot=_on_snapshot if live_queue is not None else None,
+            pace_fn=_pace if live_queue is not None else None,
         )
 
     def _ask_match_choice(self, event: dict[str, Any]) -> int | None:

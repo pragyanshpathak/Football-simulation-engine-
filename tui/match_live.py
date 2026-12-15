@@ -302,6 +302,12 @@ class MatchLiveScreen(Screen):
         self._remote_skip = False
         self._remote_continue = False
         self._web_server: LiveWebServer | None = None
+        # Spatial-engine streaming: pending MatchEvents + tick snapshots
+        # (t_mono, ball_m, home_m, away_m, minute) in engine metres.
+        self._pending_events: list = []
+        self._snap_prev = None
+        self._snap_curr = None
+        self._spatial = False
 
     # -- grid sizing -----------------------------------------------------------
 
@@ -617,12 +623,73 @@ class MatchLiveScreen(Screen):
         return [(x + (tx - x) * k, y + (ty - y) * k)
                 for (x, y), (tx, ty) in zip(positions, targets)]
 
+    # -- spatial snapshot streaming ---------------------------------------------------
+
+    def _drain_incoming(self) -> None:
+        """Pull MatchEvents and ("tick", snapshot) items off the worker queue."""
+        while True:
+            try:
+                item = self._queue.get_nowait()
+            except queue.Empty:
+                return
+            if isinstance(item, tuple) and len(item) == 2 and item[0] == "tick":
+                snap = item[1]
+                home_m = [(p["x"], p["y"]) for p in snap["players"] if p["side"] == "home"]
+                away_m = [(p["x"], p["y"]) for p in snap["players"] if p["side"] == "away"]
+                self._snap_prev = self._snap_curr
+                self._snap_curr = (time.monotonic(), snap["ball"], home_m, away_m,
+                                   float(snap.get("minute", 0.0)))
+                self._spatial = True
+            else:
+                self._pending_events.append(item)
+
+    def _meters_to_grid(self, x: float, y: float):
+        gx = y / 68.0 * (self._grid_w - 1)
+        gy = (1.0 - x / 105.0) * (self._grid_h - 1)
+        return (min(self._grid_w - 2, max(1.0, gx)), min(self._grid_h - 2, max(1.0, gy)))
+
+    def _apply_snapshot_frame(self) -> None:
+        """Interpolate between the last two engine snapshots (metres->grid)."""
+        if self._snap_curr is None:
+            return
+        curr = self._snap_curr
+        prev = self._snap_prev or curr
+        now = time.monotonic()
+        span = max(1e-3, curr[0] - prev[0])
+        alpha = min(1.0, max(0.0, (now - prev[0]) / span)) if prev is not curr else 1.0
+
+        def lerp_list(a_list, b_list):
+            out = []
+            for i, b in enumerate(b_list):
+                a = a_list[i] if i < len(a_list) else b
+                out.append((a[0] + (b[0] - a[0]) * alpha, a[1] + (b[1] - a[1]) * alpha))
+            return [self._meters_to_grid(x, y) for x, y in out]
+
+        if len(curr[2]) == len(self._home_pos):
+            self._home_pos = lerp_list(prev[2], curr[2])
+        if len(curr[3]) == len(self._away_pos):
+            self._away_pos = lerp_list(prev[3], curr[3])
+        ball_m = (prev[1][0] + (curr[1][0] - prev[1][0]) * alpha,
+                  prev[1][1] + (curr[1][1] - prev[1][1]) * alpha)
+        self._ball = self._meters_to_grid(*ball_m)
+        self._minute_label = str(int(curr[4]))
+
+    def _check_finished(self) -> None:
+        if self._finished_result is not None and self._finished_at_t is None:
+            total = len(self._finished_result.events)
+            if self._revealed >= total:
+                self._finished_at_t = self._t
+        if self._finished_at_t is not None and self._t >= self._finished_at_t + 0.4:
+            self.query_one("#ml-continue-btn", Button).disabled = False
+            self._continue_ready = True
+
     # -- frame loop ------------------------------------------------------------------
 
     def _advance_frame(self) -> None:
         now = time.monotonic()
         dt_real = now - self._last_tick
         self._last_tick = now
+        self._drain_incoming()
         # Browser remote controls (set from the HTTP thread).
         if self._remote_skip:
             self._remote_skip = False
@@ -636,6 +703,16 @@ class MatchLiveScreen(Screen):
         self._frame += 1
         dt = min(0.1, max(0.0, dt_real)) * self._speed
         self._t += dt
+
+        if self._spatial:
+            # Real simulation positions drive the pitch; events drive the
+            # feed/scorebug as they stream in.
+            self._apply_snapshot_frame()
+            while self._pending_events:
+                self._apply_event(self._pending_events.pop(0))
+            self._render_all()
+            self._check_finished()
+            return
 
         # State transitions.
         if self._state == "event" and self._t >= self._state_until:
@@ -664,11 +741,8 @@ class MatchLiveScreen(Screen):
         # Reveal the next event when its turn comes.
         if self._t >= self._next_reveal_t:
             revealed = 0
-            while revealed < max(1, self._speed):
-                try:
-                    event = self._queue.get_nowait()
-                except queue.Empty:
-                    break
+            while revealed < max(1, self._speed) and self._pending_events:
+                event = self._pending_events.pop(0)
                 self._apply_event(event)
                 revealed += 1
                 if self._state == "event":
@@ -697,21 +771,21 @@ class MatchLiveScreen(Screen):
 
         # Finished? Enable Continue once every event has been shown and
         # the final moment has settled.
-        if self._finished_result is not None and self._finished_at_t is None:
-            total = len(self._finished_result.events)
-            if self._revealed >= total:
-                self._finished_at_t = self._t
-        if self._finished_at_t is not None and self._t >= self._finished_at_t + 0.4:
-            self.query_one("#ml-continue-btn", Button).disabled = False
-            self._continue_ready = True
+        self._check_finished()
 
     def _skip_to_end(self) -> None:
-        while True:
-            try:
-                event = self._queue.get_nowait()
-            except queue.Empty:
-                break
-            self._apply_event(event)
+        self._drain_incoming()
+        while self._pending_events:
+            self._apply_event(self._pending_events.pop(0))
+        if self._spatial and self._snap_curr is not None:
+            self._snap_prev = self._snap_curr
+            self._apply_snapshot_frame()
+            self._state = "open"
+            if self._finished_result is not None:
+                self.query_one("#ml-continue-btn", Button).disabled = False
+                self._continue_ready = True
+            self._render_all()
+            return
         self._home_pos = [(float(x), float(y)) for x, y in
                           _base_positions(self.home_xi, self._home_formation,
                                           grid_w=self._grid_w, grid_h=self._grid_h)]

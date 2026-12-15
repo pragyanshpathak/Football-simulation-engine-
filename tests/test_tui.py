@@ -65,15 +65,21 @@ class TextualPilotTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("xG", preview_text)
 
             app.screen.query_one("#mp-kick", Button).press()
-            # Live tactical screen streams events; decisions pause the
-            # worker over it. Answer decisions, then Continue at full-time.
-            for _ in range(160):
+            # Live tactical screen streams the spatial simulation;
+            # decisions pause the worker over it. Run at 4x, answer
+            # decisions, then Continue at full-time.
+            sped_up = False
+            for _ in range(300):
                 await pilot.pause()
                 if isinstance(app.screen, MatchReportModal):
                     break
                 if isinstance(app.screen, MatchDecisionModal):
                     app.screen.query_one("#md-choice-1", Button).press()
                 elif isinstance(app.screen, MatchLiveScreen):
+                    if not sped_up:
+                        app.screen.query_one("#ml-speed-btn", Button).press()
+                        app.screen.query_one("#ml-speed-btn", Button).press()
+                        sped_up = True
                     continue_btn = app.screen.query_one("#ml-continue-btn", Button)
                     if not continue_btn.disabled:
                         continue_btn.press()
