@@ -32,16 +32,19 @@ PERSONALITIES = {
     PERSONALITY_OPPORTUNIST,
 }
 
-# Per-personality tuning. opening_fraction: first bid as a share of the
-# perceived value. max_value_ratio: highest share of perceived value the
-# AI will ever bid. budget_fraction: at most this share of the *remaining*
-# budget on one player (while more than 2 squad slots are open).
+# Per-personality tuning (Phase 10 balance pass). opening: first bid as a
+# share of perceived value -- deliberately low, real auction prices are
+# discovered by bidding, and >=80 squads must fit the budget (average
+# market value of the shown pool is ~€39M vs ~€14M per squad slot).
+# max_ratio: highest share of perceived value the AI will ever bid.
+# fair_share: max bid = this multiple of (remaining budget / remaining
+# squad slots), so caps self-tighten as budget runs down.
 _PARAMS = {
-    PERSONALITY_AGGRESSIVE: dict(opening=0.45, max_ratio=1.80, budget_fraction=0.45, jump=(2, 6)),
-    PERSONALITY_BARGAIN: dict(opening=0.30, max_ratio=0.85, budget_fraction=0.30, jump=(1, 2)),
-    PERSONALITY_YOUTH: dict(opening=0.38, max_ratio=1.35, budget_fraction=0.35, jump=(1, 3)),
-    PERSONALITY_TACTICAL: dict(opening=0.40, max_ratio=1.25, budget_fraction=0.35, jump=(1, 3)),
-    PERSONALITY_OPPORTUNIST: dict(opening=0.38, max_ratio=1.10, budget_fraction=0.38, jump=(1, 4)),
+    PERSONALITY_AGGRESSIVE: dict(opening=0.22, max_ratio=0.70, fair_share=1.7, jump=(2, 6)),
+    PERSONALITY_BARGAIN: dict(opening=0.18, max_ratio=0.65, fair_share=1.2, jump=(1, 2)),
+    PERSONALITY_YOUTH: dict(opening=0.22, max_ratio=0.80, fair_share=1.6, jump=(1, 3)),
+    PERSONALITY_TACTICAL: dict(opening=0.24, max_ratio=0.80, fair_share=1.5, jump=(1, 3)),
+    PERSONALITY_OPPORTUNIST: dict(opening=0.22, max_ratio=0.75, fair_share=1.6, jump=(1, 4)),
 }
 
 _ROUND_TO = 100_000
@@ -121,11 +124,10 @@ class AuctionAI:
         perceived = self.perceived_value(player, market_context)
         willingness = perceived * self.params["max_ratio"]
         slots = remaining_slots(self.manager, self.settings)
-        if slots <= 2:
-            cap = float(self.manager.budget_eur)  # last slots: spend what's needed
-        else:
-            cap = self.manager.budget_eur * self.params["budget_fraction"]
-        return max(0, min(int(willingness), int(cap), self.manager.budget_eur))
+        if slots <= 0:
+            return 0
+        fair_share_cap = (self.manager.budget_eur / slots) * self.params["fair_share"]
+        return max(0, min(int(willingness), int(fair_share_cap), self.manager.budget_eur))
 
     # -- decisions -----------------------------------------------------------
 

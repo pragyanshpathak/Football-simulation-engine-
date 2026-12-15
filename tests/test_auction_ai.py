@@ -49,10 +49,12 @@ def small_squads():
 
 class PersonalityTests(unittest.TestCase):
     def test_aggressive_bids_more_on_elite_than_bargain_hunter(self):
-        player = pp("Elite", rating=91, value=40_000_000)
+        # Value chosen so neither AI hits its fair-share cap: the gap then
+        # comes from the elite bonus + willingness + fair-share parameters.
+        player = pp("Elite", rating=91, value=15_000_000)
         agg = brain(PERSONALITY_AGGRESSIVE, seed=1).max_bid(player)
         bar = brain(PERSONALITY_BARGAIN, seed=1).max_bid(player)
-        self.assertGreater(agg, bar * 1.5)
+        self.assertGreater(agg, bar * 1.25)
 
     def test_bargain_hunter_refuses_overpaying(self):
         player = pp("Target", rating=80, value=40_000_000)
@@ -62,8 +64,8 @@ class PersonalityTests(unittest.TestCase):
         self.assertIsNone(amount)
 
     def test_youth_specialist_prefers_young_players(self):
-        young = pp("Young", rating=85, age=20, value=30_000_000)
-        old = pp("Old", rating=85, age=33, value=30_000_000)
+        young = pp("Young", rating=85, age=20, value=12_000_000)
+        old = pp("Old", rating=85, age=33, value=12_000_000)
         ai = brain(PERSONALITY_YOUTH, seed=2)
         self.assertGreater(ai.max_bid(young), ai.max_bid(old) * 1.4)
 
@@ -79,7 +81,7 @@ class PersonalityTests(unittest.TestCase):
         self.assertGreater(a.max_bid(player), b.max_bid(player))
 
     def test_opportunist_spends_more_when_market_is_hot(self):
-        player = pp("Target", value=30_000_000)
+        player = pp("Target", value=12_000_000)
         cold = brain(PERSONALITY_OPPORTUNIST, seed=5)
         hot = brain(PERSONALITY_OPPORTUNIST, seed=5)
         ctx = {"interested_count": 6, "recent_bids": 5}
@@ -193,6 +195,56 @@ class AiOnlySoakTests(unittest.TestCase):
             self.assertGreaterEqual(m.budget_eur, 0)
             self.assertEqual(m.budget_eur + m.total_spent_eur,
                              settings.budget_per_manager_eur)
+        sold = [h for h in e.history if h.kind == "sold"]
+        self.assertGreaterEqual(len(sold), 8 * settings.squad_size)
+
+
+class DefaultSettingsGateTests(unittest.TestCase):
+    """Phase 10 gate: at the real defaults (>=80 pool, €250M, 18-man
+    squads, 8 AI managers) the auction must complete legal squads for
+    everyone without exhausting budgets or the pool."""
+
+    def test_eight_ai_complete_default_auction(self):
+        personalities = [
+            PERSONALITY_AGGRESSIVE, PERSONALITY_BARGAIN, PERSONALITY_YOUTH,
+            PERSONALITY_TACTICAL, PERSONALITY_OPPORTUNIST, PERSONALITY_AGGRESSIVE,
+            PERSONALITY_BARGAIN, PERSONALITY_TACTICAL,
+        ]
+        settings = AuctionSettings(format=FORMAT_FREE)  # all defaults
+        specs = [
+            {"manager_id": f"ai{i + 1}", "name": f"AI {i + 1}",
+             "club_name": f"FC AI{i + 1}", "kind": "ai", "personality": p}
+            for i, p in enumerate(personalities)
+        ]
+        clock_box = {"now": 1000.0}
+        e = AuctionEngine.create(settings, specs, clock=lambda: clock_box["now"],
+                                 rng=random.Random(11))
+        brains = {
+            m.manager_id: AuctionAI(m, settings, rng=random.Random(100 + i))
+            for i, m in enumerate(e.managers)
+        }
+        lots = 0
+        while not all(is_squad_complete(m, settings) for m in e.managers):
+            self.assertLess(lots, 1000, "default auction did not complete")
+            if e.current_lot is None or e.current_lot.status in ("sold", "unsold"):
+                e.start_next_lot()
+                lots += 1
+            lot = e.current_lot
+            if lot.status == "awaiting_first_bid":
+                brains[lot.current_turn_id].act_for_manager(e)
+                continue
+            any_bid = False
+            for brain in brains.values():
+                if lot.status != "active":
+                    break
+                if brain.act_for_manager(e) == "bid":
+                    any_bid = True
+            if lot.status == "active" and not any_bid:
+                clock_box["now"] += settings.closing_wait_seconds + 1
+                e.tick()
+        for m in e.managers:
+            self.assertTrue(is_squad_complete(m, settings), m.manager_id)
+            self.assertGreaterEqual(m.budget_eur, 0)
         sold = [h for h in e.history if h.kind == "sold"]
         self.assertGreaterEqual(len(sold), 8 * settings.squad_size)
 
