@@ -153,6 +153,7 @@ class AuctionRoomScreen(Screen):
                 yield Button("All Managers / Stats", id="ar-stats-btn")
                 yield Button("Save Game", id="ar-save-btn")
                 yield Button("Trading Centre", id="ar-trade-btn")
+                yield Button("Tournament", id="ar-tournament-btn")
                 yield Button("Back", id="ar-back-btn")
             with Vertical(classes="panel"):
                 yield Label("MANAGERS", classes="panel-title")
@@ -315,6 +316,10 @@ class AuctionRoomScreen(Screen):
                 from tui.auction_trade import AuctionTradeScreen
 
                 self.app.push_screen(AuctionTradeScreen(e))
+            elif bid_id == "ar-tournament-btn":
+                from tui.auction_tournament import AuctionTournamentScreen
+
+                self.app.push_screen(AuctionTournamentScreen(e))
         except AuctionError as exc:
             self.notify(str(exc), severity="error")
         self._refresh()

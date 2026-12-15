@@ -16,6 +16,7 @@ from tui.auction_room import (
     display_xi,
 )
 from tui.auction_setup import AuctionSetupScreen
+from tui.auction_tournament import AuctionTournamentScreen
 from tui.auction_trade import AuctionTradeScreen
 
 
@@ -206,6 +207,63 @@ class AuctionPilotTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn(player, engine.manager("m2").squad)
             self.assertEqual(engine.manager("m1").budget_eur,
                              engine.settings.budget_per_manager_eur + 15_000_000)
+
+    async def test_tournament_hub_create_xi_and_sim_all(self):
+        # Direct engine with small complete squads (faster than the setup UI).
+        from auction.engine import AuctionEngine
+        from auction.models import FORMAT_FREE, AuctionSettings
+
+        settings = AuctionSettings(
+            format=FORMAT_FREE, squad_size=4, min_goalkeepers=1,
+            min_defenders=1, min_midfielders=1, min_forwards=1,
+            min_nomination_rating=0)
+        specs = [
+            {"manager_id": f"m{i + 1}", "name": f"Manager {i + 1}",
+             "club_name": f"FC {i + 1}"}
+            for i in range(4)
+        ]
+        engine = AuctionEngine.create(settings, specs, rng=__import__("random").Random(5))
+        used = set()
+        for mgr in engine.managers:
+            for group in ("GK", "DEF", "MID", "FWD"):
+                cand = next(p for p in engine.pool.players
+                            if p.group == group and p.player_id not in used)
+                used.add(cand.player_id)
+                cand.status = "sold"
+                cand.sold_to_manager_id = mgr.manager_id
+                mgr.squad.append(cand)
+
+        app = FootballApp()
+        async with app.run_test(size=(140, 50)) as pilot:
+            app.push_screen(AuctionTournamentScreen(engine))
+            await pilot.pause()
+            await pilot.pause()
+            hub = app.screen
+            self.assertIsInstance(hub, AuctionTournamentScreen)
+            hub.query_one("#at-create-btn", Button).press()
+            await pilot.pause()
+            await pilot.pause()
+            self.assertIsNotNone(engine.tournament)
+            self.assertEqual(
+                hub.query_one("#at-fixtures-table", DataTable).row_count, 12)
+
+            # Manual XI: put m1's GK in slot 1 and save.
+            hub.query_one("#at-manager-select", Select).value = "m1"
+            await pilot.pause()
+            gk = next(p for p in engine.manager("m1").squad if p.group == "GK")
+            hub.query_one("#at-xi-0", Select).value = gk.player_id
+            hub.query_one("#at-save-xi-btn", Button).press()
+            await pilot.pause()
+            self.assertEqual(engine.tournament.states["m1"].starting_xi[0], gk.player_id)
+
+            hub.query_one("#at-sim-all-btn", Button).press()
+            await pilot.pause()
+            await pilot.pause()
+            self.assertTrue(engine.tournament.is_complete)
+            self.assertEqual(
+                hub.query_one("#at-standings-table", DataTable).row_count, 4)
+            info = str(hub.query_one("#at-info", Static).render())
+            self.assertIn("Champion", info)
 
     async def test_pitch_view_shows_each_managers_team(self):
         app = FootballApp()

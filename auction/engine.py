@@ -59,6 +59,7 @@ class AuctionEngine:
         self.rng = rng or random.Random()
         self.current_lot: Lot | None = None
         self.trading = None  # TradingCentre registers itself here (Phase 7)
+        self.tournament = None  # Tournament registers itself here (Phase 8)
         self.history: list[HistoryEvent] = []
         self._seq = 0
 

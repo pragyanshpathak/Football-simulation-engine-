@@ -26,6 +26,7 @@ from auction.pool import PlayerPool, build_pool
 from auction.savegame import AuctionSaveError, get_auction_save_dir, list_saves
 from auction.savegame import load_game as load_auction_game
 from auction.savegame import save_game as save_auction_game
+from auction.tournament import Tournament, TournamentError, TournamentSettings
 from auction.trading import TradeProposal, TradingCentre, TradingError
 
 __all__ = [
@@ -45,6 +46,9 @@ __all__ = [
     "MarketIndicators",
     "PlayerPool",
     "PoolPlayer",
+    "Tournament",
+    "TournamentError",
+    "TournamentSettings",
     "TradeProposal",
     "TradingCentre",
     "TradingError",

@@ -1,7 +1,7 @@
 """Save/resume for Multiplayer Auction games (Phase 6).
 
-Format: versioned JSON (``schema="fifa69-auction"``, currently ``version=2``;
-v1 saves without trades still load) with a
+Format: versioned JSON (``schema="fifa69-auction"``, currently ``version=3``;
+v1/v2 saves without tournament still load) with a
 SHA-256 integrity hash that IS verified on load (unlike the legacy career
 saves). Saves live in ``~/Documents/FootballGameSaves/AuctionSaves/`` so
 existing Career/Player saves are never touched. Writes are atomic
@@ -37,11 +37,12 @@ from auction.models import (
     Manager,
 )
 from auction.pool import build_pool
+from auction.tournament import Tournament
 from auction.trading import TradeEvent, TradeProposal, TradingCentre
 
 SCHEMA = "fifa69-auction"
-VERSION = 2  # v2 adds trading proposals/history; v1 saves still load
-SUPPORTED_VERSIONS = (1, 2)
+VERSION = 3  # v3 adds tournament state; v1/v2 saves still load
+SUPPORTED_VERSIONS = (1, 2, 3)
 
 
 class AuctionSaveError(ValueError):
@@ -136,6 +137,7 @@ def serialize(engine: AuctionEngine, clock=None) -> dict:
         "history_seq": engine._seq,
         "current_lot": lot_data,
         "trades": trades_data,
+        "tournament": engine.tournament.to_dict() if getattr(engine, "tournament", None) else None,
     }
     payload["integrity_hash"] = _integrity(payload)
     return payload
@@ -268,6 +270,10 @@ def load_game(name_or_path: str | Path, save_dir: str | Path | None = None,
                 proposal = TradeProposal(**pdata)
                 trading.proposals[proposal.proposal_id] = proposal
             trading.history = [TradeEvent(**h) for h in trades_data.get("history", [])]
+
+        tournament_data = payload.get("tournament")
+        if tournament_data:
+            Tournament.from_dict(engine, tournament_data)
         return engine
     except AuctionSaveError:
         raise

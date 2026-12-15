@@ -138,7 +138,7 @@ class SaveLoadTests(unittest.TestCase):
             path = save_game(e, "slot1", save_dir=tmp)
             payload = json.loads(path.read_text(encoding="utf-8"))
             self.assertEqual(payload["schema"], SCHEMA)
-            self.assertEqual(payload["version"], 2)
+            self.assertEqual(payload["version"], 3)
             self.assertIn("integrity_hash", payload)
             self.assertTrue(payload["saved_on"])
             self.assertFalse(path.with_suffix(".tmp").exists())
