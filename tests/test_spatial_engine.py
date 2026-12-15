@@ -193,5 +193,47 @@ class PresetTests(unittest.TestCase):
         self.assertTrue(bad.validate())
 
 
+class FormationCompatibilityTests(unittest.TestCase):
+    def test_every_formation_structure_and_roles(self):
+        from tui.pitch_view import FORMATIONS, formation_slots
+
+        home_players, away_players = squads()
+        for formation in FORMATIONS:
+            with self.subTest(formation=formation):
+                match = SpatialMatch(home_players, away_players, "Arsenal", "Chelsea",
+                                     home_formation=formation, away_formation=formation,
+                                     rng=random.Random(2), duration_minutes=12)
+                self.assertEqual(len(formation_slots(formation)), 11)
+                for side in ("home", "away"):
+                    agents = match.teams[side].agents
+                    self.assertEqual(len(agents), 11)
+                    self.assertTrue(all(a.role and a.duty for a in agents))
+                    # Defensive structure: group base progress ordering.
+                    by_group = {}
+                    for a in agents:
+                        by_group.setdefault(a.group, []).append(
+                            match.progress(side, a.base[0]))
+                    means = {g: sum(v) / len(v) for g, v in by_group.items()}
+                    if "DEF" in means and "MID" in means:
+                        self.assertLess(means["DEF"], means["MID"])
+                    if "MID" in means and "FWD" in means:
+                        self.assertLess(means["MID"], means["FWD"])
+
+    def test_substitution_mechanics_preserve_slot(self):
+        home_players, away_players = squads()
+        match = SpatialMatch(home_players, away_players, "Arsenal", "Chelsea",
+                             rng=random.Random(2), duration_minutes=90)
+        out = match.teams["home"].agents[5]
+        out.stamina = 30.0
+        ok = match._substitute_agent(out, "60", reason="Injury")
+        self.assertTrue(ok)
+        incoming = match.teams["home"].agents[out.idx]
+        self.assertIsNot(incoming, out)
+        self.assertTrue(incoming.active)
+        self.assertEqual(incoming.slot, out.slot)
+        self.assertEqual(incoming.idx, out.idx)
+        self.assertEqual(match.teams["home"].subs_used, 1)
+
+
 if __name__ == "__main__":
     unittest.main()

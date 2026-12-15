@@ -770,7 +770,7 @@ class SpatialMatch:
                     if a.role in ("target_forward", "ball_playing_defender"):
                         prog_push += 1.0
                     if tac.transition == "counter" and group in ("MID", "FWD"):
-                        prog_push += 1.5
+                        prog_push += 0.7
                     if tac.transition == "hold_shape":
                         prog_push -= 1.0
                 else:
@@ -1831,7 +1831,11 @@ class SpatialMatch:
             # pressure — otherwise teams recycle sideways/backwards
             # instead of forcing every pass forward into trouble.
             capped_gain = progress_gain / (1.0 + abs(progress_gain) / 9.0)
-            u = capped_gain * (0.35 + tac.directness * 0.18 + max(0.0, tac.mentality) * 0.05)
+            # Directness must stay a preference, not a domination: compress
+            # its range so direct teams progress somewhat faster while
+            # possession teams still penetrate (validation found the old
+            # 0.35..0.71 range produced 17x shot-volume gaps).
+            u = capped_gain * (0.55 + tac.directness * 0.12 + max(0.0, tac.mentality) * 0.05)
             u += _clamp(mate_space, 0, 12) * 0.20
             u += _clamp(mate_space - od, -4.0, 8.0) * 0.30
             u -= blockers * 2.2
