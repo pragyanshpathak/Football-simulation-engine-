@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import queue
 import random
 from typing import Any
 
@@ -29,6 +30,7 @@ import manager_mode_career_3 as mm
 from match_engine import find_squad, predict_match, resolve_starting_xi
 from stadium import stadiums as st
 from tui import helpers, season_sim
+from tui.match_live import MatchLiveScreen
 from tui.pitch_view import FORMATIONS, formation_slots, render_pitch_text
 
 
@@ -1820,9 +1822,27 @@ class ManagerDashboardScreen(Screen):
             _after)
 
     def _play_detailed(self, fixture: dict[str, Any]) -> None:
-        """Run the detailed match in a thread so decision events can pause for the user's pick."""
+        """Open the live tactical screen, then run the detailed match in a
+        thread streaming events into it (decision events pause for the pick)."""
         self.notify("Detailed match started - watch for match events!", severity="information")
         self._detailed_fixture = fixture
+        try:
+            home_squad = find_squad(mm.real_squads, fixture["home"])
+            away_squad = find_squad(mm.real_squads, fixture["away"])
+        except ValueError as exc:
+            self._detailed_fixture = None
+            self.notify(str(exc), severity="error")
+            return
+        home_formation = self.formation if fixture["home"] == self.managed_team else "4-3-3"
+        away_formation = self.formation if fixture["away"] == self.managed_team else "4-3-3"
+        self._live_queue: queue.Queue = queue.Queue()
+        live_screen = MatchLiveScreen(
+            fixture["home"], fixture["away"],
+            resolve_starting_xi(home_squad, home_formation),
+            resolve_starting_xi(away_squad, away_formation),
+            self._live_queue, home_formation, away_formation)
+        self._live_screen = live_screen
+        self.app.push_screen(live_screen, self._after_live_screen)
         self.run_worker(
             self._run_detailed_worker(fixture),
             name="detailed-match",
@@ -1830,8 +1850,22 @@ class ManagerDashboardScreen(Screen):
             exit_on_error=False,
         )
 
+    def _after_live_screen(self, result) -> None:
+        self._live_screen = None
+        fixture = getattr(self, "_detailed_fixture", None)
+        self._detailed_fixture = None
+        if fixture is None:
+            return
+        if result is None:
+            self.notify("Detailed match failed or was abandoned.", severity="error")
+            return
+        res = helpers.finish_detailed_fixture(
+            self.state, fixture, result.home_goals, result.away_goals, result.lines)
+        self._finish_matchday(fixture, res, detailed=True, match_result=result)
+
     async def _run_detailed_worker(self, fixture: dict[str, Any]):
         self._app_loop = asyncio.get_running_loop()
+        live_queue = getattr(self, "_live_queue", None)
         return await asyncio.to_thread(
             helpers.run_detailed_match_structured,
             fixture["home"],
@@ -1839,6 +1873,7 @@ class ManagerDashboardScreen(Screen):
             self._ask_match_choice,
             False,
             self.managed_team,
+            on_event=live_queue.put if live_queue is not None else None,
         )
 
     def _ask_match_choice(self, event: dict[str, Any]) -> int | None:
@@ -1858,15 +1893,25 @@ class ManagerDashboardScreen(Screen):
         if event.worker.name != "detailed-match":
             return
         if event.state == WorkerState.SUCCESS:
+            result = event.worker.result
+            live_screen = getattr(self, "_live_screen", None)
+            if live_screen is not None:
+                # Hand the finished result to the live screen; _after_live_screen
+                # completes the matchday flow when playback finishes.
+                live_screen.set_finished(result)
+                return
             fixture = getattr(self, "_detailed_fixture", None)
             self._detailed_fixture = None
-            result = event.worker.result
             if not fixture or not result:
                 return
             res = helpers.finish_detailed_fixture(
                 self.state, fixture, result.home_goals, result.away_goals, result.lines)
             self._finish_matchday(fixture, res, detailed=True, match_result=result)
         elif event.state == WorkerState.ERROR:
+            live_screen = getattr(self, "_live_screen", None)
+            if live_screen is not None:
+                live_screen.set_finished(None)
+                return
             self._detailed_fixture = None
             self.notify(f"Detailed match failed: {event.worker.error}", severity="error")
 

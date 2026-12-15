@@ -320,5 +320,55 @@ class TopScorersTests(unittest.TestCase):
                 self.assertIn(s["player"], arsenal_names)
 
 
+class LiveTacticalTests(unittest.TestCase):
+    def test_render_tactical_pitch_dots_and_ball(self):
+        import re
+
+        from tui.match_live import GRID_H, GRID_W, _base_positions, render_tactical_pitch
+
+        home_xi = me.resolve_starting_xi(squad(84, "H"), "4-3-3")
+        away_xi = me.resolve_starting_xi(squad(80, "A"), "4-3-3")
+        home_pos = _base_positions(home_xi, "4-3-3")
+        away_pos = _base_positions(away_xi, "4-3-3", mirror=True)
+        text = re.sub(r"\x1b\[[0-9;]*m", "", render_tactical_pitch(home_pos, away_pos, (38, 12)))
+        lines = text.splitlines()
+        self.assertEqual(len(lines), GRID_H)
+        self.assertLessEqual(max(len(l) for l in lines), GRID_W)
+        self.assertEqual(text.count("●"), len(home_xi))
+        self.assertEqual(text.count("○"), len(away_xi))
+        self.assertEqual(text.count("★"), 1)
+
+    def test_goal_event_moves_ball_into_scoring_box(self):
+        from tui.match_live import GRID_H, _base_positions, tactical_targets
+
+        home_xi = me.resolve_starting_xi(squad(84, "H"), "4-3-3")
+        away_xi = me.resolve_starting_xi(squad(80, "A"), "4-3-3")
+        for p in home_xi + away_xi:
+            p["_base"] = (0, 0)
+        for xi, pos in ((home_xi, _base_positions(home_xi, "4-3-3")),
+                        (away_xi, _base_positions(away_xi, "4-3-3"))):
+            for p, xy in zip(xi, pos):
+                p["_base"] = xy
+        goal = me.MatchEvent(minute="23", kind="goal", team="Home", text="goal")
+        _h, _a, ball, phase = tactical_targets(home_xi, away_xi, goal, "home")
+        self.assertEqual(phase, "home")
+        self.assertLess(ball[1], GRID_H // 2)  # home attacks the top goal
+        goal2 = me.MatchEvent(minute="23", kind="goal", team="Away", text="goal")
+        _h, _a, ball2, phase2 = tactical_targets(home_xi, away_xi, goal2, "away")
+        self.assertEqual(phase2, "away")
+        self.assertGreater(ball2[1], GRID_H // 2)
+
+    def test_events_carry_live_data_and_stream_in_order(self):
+        streamed = []
+        res = me.simulate_match_detailed(
+            squad(84, "H"), squad(80, "A"), "Home", "Away",
+            rng=random.Random(5), on_event=streamed.append)
+        self.assertEqual(len(streamed), len(res.events))
+        self.assertEqual([e.text for e in streamed], [e.text for e in res.events])
+        final = res.events[-1]
+        self.assertEqual(final.data["home_goals"], res.home_goals)
+        self.assertIn("home_xg", final.data)
+
+
 if __name__ == "__main__":
     unittest.main()

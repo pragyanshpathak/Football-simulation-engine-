@@ -66,6 +66,7 @@ class MatchEvent:
     kind: str
     team: str | None
     text: str
+    data: dict = field(default_factory=dict)  # live snapshot: score/xG/possession/momentum
 
 
 @dataclass
@@ -446,7 +447,13 @@ def simulate_match_detailed(home_players, away_players, home_name="Home", away_n
     keeper_adj = 0.0   # managed keeper form from decisions
 
     def emit(kind, team_name, text, minute_label):
-        event = MatchEvent(minute=minute_label, kind=kind, team=team_name, text=text)
+        event = MatchEvent(minute=minute_label, kind=kind, team=team_name, text=text, data={
+            "momentum": momentum,
+            "home_goals": home.goals, "away_goals": away.goals,
+            "home_xg": round(home.stats["xg"], 2), "away_xg": round(away.stats["xg"], 2),
+            "home_possession_minutes": home.stats["possession_minutes"],
+            "away_possession_minutes": away.stats["possession_minutes"],
+        })
         events.append(event)
         if on_event is not None:
             try:

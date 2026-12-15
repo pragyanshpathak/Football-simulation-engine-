@@ -17,6 +17,7 @@ from tui.manager_career import (
     SeasonSummaryModal,
     TransferNegotiationModal,
 )
+from tui.match_live import MatchLiveScreen
 from tui.player_career import PlayerCareerScreen, PlayerCareerSetupScreen, QuickMatchScreen
 
 
@@ -64,13 +65,18 @@ class TextualPilotTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("xG", preview_text)
 
             app.screen.query_one("#mp-kick", Button).press()
-            # Decisions pause the worker: answer them until the report shows.
-            for _ in range(60):
+            # Live tactical screen streams events; decisions pause the
+            # worker over it. Answer decisions, then Continue at full-time.
+            for _ in range(160):
                 await pilot.pause()
                 if isinstance(app.screen, MatchReportModal):
                     break
                 if isinstance(app.screen, MatchDecisionModal):
                     app.screen.query_one("#md-choice-1", Button).press()
+                elif isinstance(app.screen, MatchLiveScreen):
+                    continue_btn = app.screen.query_one("#ml-continue-btn", Button)
+                    if not continue_btn.disabled:
+                        continue_btn.press()
             self.assertIsInstance(app.screen, MatchReportModal)
             self.assertIn(" - ", app.screen.title_text)
             played = [f for f in dash.state["fixtures"]
@@ -79,6 +85,32 @@ class TextualPilotTests(unittest.IsolatedAsyncioTestCase):
             app.screen.query_one("#mr-close", Button).press()
             await pilot.pause()
             self.assertIsInstance(app.screen, ManagerDashboardScreen)
+
+    async def test_live_screen_failure_continue_dismisses(self):
+        import queue as queue_module
+
+        from match_engine import find_squad, resolve_starting_xi
+        from tui import helpers as _h
+
+        app = FootballApp()
+        async with app.run_test(size=(140, 45)) as pilot:
+            await pilot.pause()
+            squad = find_squad(_h.mm.real_squads, "Arsenal")
+            xi = resolve_starting_xi(squad, "4-3-3")
+            results = []
+            screen = MatchLiveScreen("Arsenal", "Chelsea", xi, xi,
+                                     queue_module.Queue(), "4-3-3", "4-3-3")
+            app.push_screen(screen, results.append)
+            await pilot.pause()
+            self.assertIsInstance(app.screen, MatchLiveScreen)
+            screen.set_finished(None)
+            await pilot.pause()
+            continue_btn = screen.query_one("#ml-continue-btn", Button)
+            self.assertFalse(continue_btn.disabled)
+            continue_btn.press()
+            await pilot.pause()
+            self.assertEqual(results, [None])
+            self.assertNotIsInstance(app.screen, MatchLiveScreen)
 
     async def test_simulate_season_summary_modal(self):
         app = FootballApp()

@@ -370,7 +370,8 @@ def save_manager_save_file(payload: dict[str, Any], save_name: str | None, user_
 
 
 def run_detailed_match_structured(home: str, away: str, choice_handler=None,
-                                  is_final: bool = False, managed_team: str | None = None):
+                                  is_final: bool = False, managed_team: str | None = None,
+                                  on_event=None):
     """Run the new attribute-based match engine; return DetailedMatchResult.
 
     The engine is pure (no prints/sleeps/input), so no stdout capture or
@@ -392,6 +393,7 @@ def run_detailed_match_structured(home: str, away: str, choice_handler=None,
         home, away, managed_team=managed_team or home,
         choice_callback=bridge if choice_handler is not None else None,
         decision_templates=mm.MATCH_EVENT_CHOICES,
+        on_event=on_event,
     )
 
 
