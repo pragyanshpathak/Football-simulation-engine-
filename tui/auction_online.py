@@ -19,6 +19,16 @@ from auction.net.server import AuctionServer
 from tui.auction_setup import COLOURS
 
 
+def _local_ip() -> str:
+    """Best-guess LAN IP of this computer (for telling friends where to join)."""
+    import socket as _socket
+
+    try:
+        return _socket.gethostbyname(_socket.gethostname())
+    except OSError:
+        return "127.0.0.1"
+
+
 def _eur(amount) -> str:
     if amount is None:
         return "—"
@@ -294,8 +304,9 @@ class AuctionOnlineRoomScreen(Screen):
         your_id = state.get("your_manager_id") or self.welcome.get("manager_id")
         managers = {m["manager_id"]: m for m in state.get("managers", [])}
         you = managers.get(your_id, {})
-        hosting_note = ("   •   🎮 You are hosting — friends join with your "
-                        "computer's IP + this port + the room code"
+        hosting_note = (f"   •   🎮 You are hosting — friends join with IP "
+                        f"{_local_ip()}:{self.client.port} + room code "
+                        f"{state.get('room_code', self.welcome.get('room_code', '?'))}"
                         if self._embedded_server is not None else "")
         self.query_one("#aor-status", Static).update(
             f"Room {state.get('room_code', self.welcome.get('room_code', '?'))}   •   "
