@@ -1,165 +1,162 @@
 {
-  "matches": 130,
+  "matches": 20,
   "goals_per_match": {
-    "mean": 15.53,
-    "median": 12.5,
-    "p10": 1,
-    "p90": 31,
-    "p99": 70,
-    "max": 74
+    "mean": 24.55,
+    "median": 25.0,
+    "p10": 6,
+    "p90": 40,
+    "p99": 42,
+    "max": 51
   },
   "goal_buckets": {
-    "0-1": 14,
-    "10+": 73,
-    "6-7": 9,
-    "8-9": 6,
-    "2-3": 17,
-    "4-5": 11
+    "10+": 18,
+    "0-1": 1,
+    "6-7": 1
   },
-  "extreme_10plus_freq": 0.5615,
+  "extreme_10plus_freq": 0.9,
   "extreme_examples": [
     {
-      "idx": 46,
-      "seed": 1046,
+      "idx": 2,
+      "seed": 1002,
+      "home": "Everton",
+      "away": "Aston Villa",
+      "score": "31-20",
+      "shots": 176
+    },
+    {
+      "idx": 10,
+      "seed": 1010,
       "home": "Arsenal",
-      "away": "Crystal Palace",
-      "score": "53-21",
-      "shots": 288
-    },
-    {
-      "idx": 69,
-      "seed": 1069,
-      "home": "Manchester City",
-      "away": "Hull City",
-      "score": "63-9",
-      "shots": 320
-    },
-    {
-      "idx": 9,
-      "seed": 1009,
-      "home": "Brentford",
-      "away": "Manchester City",
-      "score": "17-53",
-      "shots": 277
-    },
-    {
-      "idx": 99,
-      "seed": 1099,
-      "home": "Nott'm Forest",
-      "away": "Ipswich",
-      "score": "23-35",
-      "shots": 250
-    },
-    {
-      "idx": 106,
-      "seed": 1106,
-      "home": "Manchester City",
-      "away": "Brentford",
-      "score": "48-10",
-      "shots": 206
-    },
-    {
-      "idx": 101,
-      "seed": 1101,
-      "home": "Spurs",
-      "away": "Man Utd",
-      "score": "18-35",
-      "shots": 197
-    },
-    {
-      "idx": 70,
-      "seed": 1070,
-      "home": "Coventry City",
-      "away": "Arsenal",
-      "score": "9-43",
-      "shots": 227
-    },
-    {
-      "idx": 32,
-      "seed": 1032,
-      "home": "Chelsea",
-      "away": "Ipswich",
-      "score": "48-0",
-      "shots": 167
+      "away": "Everton",
+      "score": "34-8",
+      "shots": 157
     },
     {
       "idx": 18,
       "seed": 1018,
       "home": "Brighton",
       "away": "Spurs",
-      "score": "30-13",
-      "shots": 206
+      "score": "24-16",
+      "shots": 183
     },
     {
-      "idx": 37,
-      "seed": 1037,
-      "home": "Man Utd",
-      "away": "Ipswich",
-      "score": "31-11",
-      "shots": 144
+      "idx": 12,
+      "seed": 1012,
+      "home": "Hull City",
+      "away": "Everton",
+      "score": "6-33",
+      "shots": 185
+    },
+    {
+      "idx": 5,
+      "seed": 1005,
+      "home": "Newcastle Utd",
+      "away": "Arsenal",
+      "score": "8-30",
+      "shots": 135
+    },
+    {
+      "idx": 9,
+      "seed": 1009,
+      "home": "Brentford",
+      "away": "Manchester City",
+      "score": "7-29",
+      "shots": 259
+    },
+    {
+      "idx": 6,
+      "seed": 1006,
+      "home": "Leeds United",
+      "away": "Brighton",
+      "score": "23-12",
+      "shots": 137
+    },
+    {
+      "idx": 16,
+      "seed": 1016,
+      "home": "Arsenal",
+      "away": "Coventry City",
+      "score": "30-0",
+      "shots": 101
+    },
+    {
+      "idx": 3,
+      "seed": 1003,
+      "home": "Nott'm Forest",
+      "away": "Brentford",
+      "score": "5-23",
+      "shots": 94
+    },
+    {
+      "idx": 4,
+      "seed": 1004,
+      "home": "Spurs",
+      "away": "Brighton",
+      "score": "24-2",
+      "shots": 129
     }
   ],
   "shots_per_match": {
-    "mean": 70.24,
-    "median": 60.0,
-    "p10": 8,
-    "p90": 130,
-    "p99": 277,
-    "max": 320
+    "mean": 109.45,
+    "median": 101.0,
+    "p10": 22,
+    "p90": 183,
+    "p99": 185,
+    "max": 259
   },
-  "on_target_pct": 77.5,
-  "conversion_pct_of_shots": 22.1,
+  "on_target_pct": 77.9,
+  "conversion_pct_of_shots": 22.4,
   "xg_per_match": {
-    "mean": 17.2,
-    "median": 13.65,
-    "p10": 1.37,
-    "p90": 34.13,
-    "p99": 66.95,
-    "max": 87.75
+    "mean": 27.36,
+    "median": 25.405,
+    "p10": 4.82,
+    "p90": 46.379999999999995,
+    "p99": 47.95,
+    "max": 64.94
   },
-  "possession_home_mean": 51.5,
-  "pass_completion_pct": 79.2,
+  "possession_home_mean": 51.1,
+  "pass_completion_pct": 77.4,
   "fouls_per_match": {
-    "mean": 7.57,
-    "median": 7.0,
-    "p10": 3,
-    "p90": 12,
-    "p99": 15,
-    "max": 20
+    "mean": 8.25,
+    "median": 8.0,
+    "p10": 6,
+    "p90": 11,
+    "p99": 12,
+    "max": 13
   },
   "yellows_per_match": {
-    "mean": 1.44,
-    "median": 1.0,
+    "mean": 1.5,
+    "median": 1.5,
     "p10": 0,
     "p90": 3,
-    "p99": 5,
-    "max": 6
+    "p99": 3,
+    "max": 4
   },
   "reds_per_match": {
-    "mean": 0.14,
+    "mean": 0.2,
     "median": 0.0,
     "p10": 0,
     "p90": 1,
     "p99": 1,
-    "max": 2
+    "max": 1
   },
   "corners_per_match": {
-    "mean": 3.98,
-    "median": 3.0,
-    "p10": 0,
-    "p90": 9,
-    "p99": 14,
-    "max": 16
+    "mean": 5.95,
+    "median": 6.0,
+    "p10": 1,
+    "p90": 10,
+    "p99": 11,
+    "max": 13
   },
   "saves_per_match": {
-    "mean": 38.94,
-    "median": 33.0,
-    "p10": 3,
-    "p90": 78,
-    "p99": 149,
-    "max": 196
+    "mean": 60.75,
+    "median": 57.0,
+    "p10": 14,
+    "p90": 101,
+    "p99": 103,
+    "max": 177
   },
-  "home_win_pct": 54.6,
-  "draw_pct": 10.0,
-  "avg_seconds_per_match": 139.8
+  "home_win_pct": 60.0,
+  "draw_pct": 5.0,
+  "avg_seconds_per_match": 143.9
 }

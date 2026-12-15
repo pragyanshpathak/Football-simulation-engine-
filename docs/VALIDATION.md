@@ -172,3 +172,30 @@ harness (`validate_engine.py tactics`) but were not completed.
    ≈ 2–3 goals per match across even fixtures).
 3. Raise corner frequency (deflections from shots/blocks crossing the
    goal line) toward ~10/match.
+
+## Addendum: defensive-realism attempt + small post-fix sample (deadline pass)
+
+Four defensive tweaks were tried (reception-contest reach 2.6→3.2m,
+interception lane width 2.2→2.8m, pre-shot block range to 2.8m,
+defending len_factor 0.12→0.16) and measured on the identical first 20
+batch specs (same seeds/teams/formations/archetypes):
+
+- Pre-fix (committed `c0c43cb` engine): **16.0 goals/match**, 79.5 shots,
+  10/20 matches with 10+ goals.
+- With tweaks: **24.6 goals/match**, 109.5 shots, 18/20 matches 10+.
+  Pass completion 77.4%, on-target 77.9%, conversion 22.4%.
+
+The tweaks made things worse — more contests/interceptions created
+more loose-ball scrambles and transitions than they prevented — so
+they were **reverted** before commit, restoring the measured
+`c0c43cb` behaviour (directness/transition exploit fixes retained;
+mirror check after those fixes: Direct vs Possession shots 18–9 and
+19–11 per 20 min). This is a small sample (n=20) with high variance;
+the correct next defensive lever is compactness *without* extra
+loose-ball creation (e.g. Schooled line distances and second-man
+screening), validated on a larger checkpointed run.
+
+Records: `validation/match_records_pre_fix_130.jsonl` (n=130),
+`validation/match_records.jsonl` (n=20, tweaked/unreverted run,
+labelled by this addendum), `validation/summary.json` regenerates from
+whichever JSONL is current via `tools/validate_engine.py`.
