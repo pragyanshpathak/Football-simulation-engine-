@@ -15,6 +15,7 @@ from textual.widgets import Button, DataTable, Footer, Header, Input, Label, Sel
 
 from auction.models import FORMAT_FREE, FORMAT_TURN
 from auction.net.client import AuctionClient
+from auction.net.server import AuctionServer
 from tui.auction_setup import COLOURS
 
 
@@ -29,16 +30,27 @@ def _eur(amount) -> str:
 class AuctionOnlineMenuScreen(Screen):
     BINDINGS = [("escape", "go_back", "Back")]
 
+    def __init__(self) -> None:
+        super().__init__()
+        self._embedded_server: AuctionServer | None = None
+
+    def on_unmount(self) -> None:
+        if self._embedded_server is not None:
+            self._embedded_server.stop()
+            self._embedded_server = None
+
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True)
         with VerticalScroll():
             with Vertical(classes="panel"):
                 yield Label("ONLINE / LAN AUCTION", classes="panel-title")
                 yield Static(
-                    "Host: run  python -m auction.net.server --port 9999  on one computer,\n"
-                    "then everyone on the same network connects here with that IP/port.\n"
-                    "Private rooms use a 6-character code. Quick Matchmaking waits\n"
-                    "for 2 humans, then fills the rest of the seats with AI managers.",
+                    "Creating a room on THIS computer starts the server automatically\n"
+                    "inside the game — just press Create Private Room. Friends on the\n"
+                    "same network then join with your computer's IP, this port, and\n"
+                    "the room code shown. (A dedicated server can also be run with:\n"
+                    "python -m auction.net.server --port 9999)\n"
+                    "Quick Matchmaking waits for 2 humans, then fills seats with AI.",
                     classes="auction-info")
                 with Horizontal(classes="toolbar"):
                     yield Label("Server IP:")
@@ -85,15 +97,53 @@ class AuctionOnlineMenuScreen(Screen):
     def _error(self, message: str) -> None:
         self.query_one("#ao-error", Static).update(f"⚠ {message}")
 
-    def _connect(self) -> AuctionClient | None:
+    @staticmethod
+    def _is_local(host: str) -> bool:
+        if host in ("127.0.0.1", "localhost", "::1", "0.0.0.0"):
+            return True
+        try:
+            import socket as _socket
+
+            return host == _socket.gethostbyname(_socket.gethostname())
+        except OSError:
+            return False
+
+    def _connect(self, for_create: bool = False) -> AuctionClient | None:
         host = str(self.query_one("#ao-host", Input).value or "127.0.0.1").strip()
         try:
             port = int(str(self.query_one("#ao-port", Input).value or "").strip())
+        except ValueError:
+            self._error("Port must be a number.")
+            return None
+        try:
             client = AuctionClient(host, port, timeout=10)
             client.connect()
-        except (ValueError, OSError) as exc:
-            self._error(f"Could not connect to {host}: {exc}")
-            return None
+        except OSError:
+            # No server listening there. When creating a room on this very
+            # computer, start the embedded server automatically instead of
+            # making the host run a separate terminal command.
+            if not (for_create and self._is_local(host)):
+                self._error(
+                    f"No server at {host}:{port}. The host must create a room "
+                    f"first (or run: python -m auction.net.server --port {port}).")
+                return None
+            server = AuctionServer(host="0.0.0.0", port=port or 9999)
+            try:
+                server.start()
+            except OSError as exc:
+                self._error(f"Could not start a server on port {server.port}: {exc}")
+                return None
+            self._embedded_server = server
+            self._error(f"Started a server on this computer (port {server.port}). "
+                        f"Friends join with your computer's IP address.")
+            try:
+                client = AuctionClient(host, server.port, timeout=10)
+                client.connect()
+            except OSError as exc:
+                self._error(f"Started server but could not connect to it: {exc}")
+                server.stop()
+                self._embedded_server = None
+                return None
         client.send({
             "type": "hello",
             "name": str(self.query_one("#ao-name", Input).value or "Manager"),
@@ -150,7 +200,7 @@ class AuctionOnlineMenuScreen(Screen):
         except (ValueError, TypeError) as exc:
             self._error(str(exc))
             return
-        client = self._connect()
+        client = self._connect(for_create=(bid == "ao-create-btn"))
         if client is None:
             return
         if bid == "ao-create-btn":
@@ -167,8 +217,14 @@ class AuctionOnlineMenuScreen(Screen):
                          "humans_wanted": 2, "settings": settings})
         welcome = self._wait_welcome(client)
         if welcome is None:
+            if self._embedded_server is not None:
+                self._embedded_server.stop()
+                self._embedded_server = None
             return
-        self.app.push_screen(AuctionOnlineRoomScreen(client, welcome))
+        room_screen = AuctionOnlineRoomScreen(
+            client, welcome, embedded_server=self._embedded_server)
+        self._embedded_server = None  # ownership passes to the room screen
+        self.app.push_screen(room_screen)
 
     def action_go_back(self) -> None:
         self.app.pop_screen()
@@ -177,10 +233,12 @@ class AuctionOnlineMenuScreen(Screen):
 class AuctionOnlineRoomScreen(Screen):
     BINDINGS = [("escape", "go_back", "Back"), ("b", "focus_bid", "Bid amount")]
 
-    def __init__(self, client: AuctionClient, welcome: dict) -> None:
+    def __init__(self, client: AuctionClient, welcome: dict,
+                 embedded_server: AuctionServer | None = None) -> None:
         super().__init__()
         self.client = client
         self.welcome = welcome
+        self._embedded_server = embedded_server
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True)
@@ -217,6 +275,9 @@ class AuctionOnlineRoomScreen(Screen):
 
     def on_unmount(self) -> None:
         self.client.close()
+        if self._embedded_server is not None:
+            self._embedded_server.stop()
+            self._embedded_server = None
 
     def _poll(self) -> None:
         for msg in self.client.drain_states():
@@ -233,10 +294,13 @@ class AuctionOnlineRoomScreen(Screen):
         your_id = state.get("your_manager_id") or self.welcome.get("manager_id")
         managers = {m["manager_id"]: m for m in state.get("managers", [])}
         you = managers.get(your_id, {})
+        hosting_note = ("   •   🎮 You are hosting — friends join with your "
+                        "computer's IP + this port + the room code"
+                        if self._embedded_server is not None else "")
         self.query_one("#aor-status", Static).update(
             f"Room {state.get('room_code', self.welcome.get('room_code', '?'))}   •   "
             f"You are {you.get('name', '?')} ({you.get('club_name', '?')})   •   "
-            f"Your budget: {_eur(you.get('budget_eur'))}")
+            f"Your budget: {_eur(you.get('budget_eur'))}{hosting_note}")
 
         lot = state.get("lot")
         player_static = self.query_one("#aor-player", Static)

@@ -302,6 +302,39 @@ class AuctionPilotTests(unittest.IsolatedAsyncioTestCase):
             finally:
                 server.stop()
 
+    async def test_online_create_room_autostarts_embedded_server(self):
+        import socket
+
+        # Reserve then release a free port so no external server is running.
+        probe = socket.socket()
+        probe.bind(("127.0.0.1", 0))
+        free_port = probe.getsockname()[1]
+        probe.close()
+
+        app = FootballApp()
+        async with app.run_test(size=(140, 50)) as pilot:
+            app.push_screen(AuctionOnlineMenuScreen())
+            await pilot.pause()
+            await pilot.pause()
+            menu = app.screen
+            menu.query_one("#ao-port", Input).value = str(free_port)
+            menu.query_one("#ao-name", Input).value = "Auto Host"
+            menu.query_one("#ao-create-btn", Button).press()
+            await pilot.pause()
+            await pilot.pause()
+            self.assertIsInstance(app.screen, AuctionOnlineRoomScreen)
+            room_screen = app.screen
+            self.assertIsNotNone(room_screen._embedded_server)
+            self.assertIn(room_screen.welcome["room_code"],
+                          room_screen._embedded_server.rooms)
+
+            # Leaving the room shuts the embedded server down.
+            room_screen.query_one("#aor-back-btn", Button).press()
+            await pilot.pause()
+            await pilot.pause()
+            with self.assertRaises(OSError):
+                socket.create_connection(("127.0.0.1", free_port), timeout=2).close()
+
     async def test_pitch_view_shows_each_managers_team(self):
         app = FootballApp()
         async with app.run_test(size=(140, 50)) as pilot:
