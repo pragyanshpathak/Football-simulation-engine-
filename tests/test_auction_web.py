@@ -65,6 +65,8 @@ class BrowserAuctionWebTests(unittest.TestCase):
         self.assertIn("MULTIPLAYER AUCTION", html)
         self.assertIn("bid-btn", html)
         self.assertIn("room-code", html)
+        self.assertIn("squad-manager-select", html)
+        self.assertIn("squad-groups", html)
 
     def test_create_session_start_lot_and_bid(self):
         # Two web sessions (host + joined guest, no AI seats left) keep
