@@ -623,6 +623,14 @@ function render(state) {
   renderStats(state);
   renderTrading(state);
   renderTournament(state);
+  const withdrawn = !!(lot && (lot.withdrawn_ids || []).includes(state.your_manager_id));
+  const lotClosed = !lot || lot.status === "sold" || lot.status === "unsold";
+  ["bid-btn", "pass-btn", "withdraw-btn"].forEach(id => {
+    const b = document.getElementById(id);
+    if (b) b.disabled = withdrawn || lotClosed;
+  });
+  const startBtn = document.getElementById("start-btn");
+  if (startBtn) startBtn.disabled = !!(lot && (lot.status === "awaiting_first_bid" || lot.status === "active"));
 }
 
 function selectSquadManager(managerId) {

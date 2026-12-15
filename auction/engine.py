@@ -210,7 +210,13 @@ class AuctionEngine:
         self._advance_first_bidder(lot)
 
     def _advance_first_bidder(self, lot: Lot) -> None:
-        lot.first_bid_candidates = [c for c in lot.first_bid_candidates if c != lot.current_turn_id]
+        # Prune the previous candidate and anyone who has since withdrawn:
+        # the turn must never land on a withdrawn manager (that stranded
+        # lots forever with nobody able to bid or pass).
+        lot.first_bid_candidates = [
+            c for c in lot.first_bid_candidates
+            if c != lot.current_turn_id and c not in lot.withdrawn_ids and c in lot.alive_ids
+        ]
         nxt_id = next(
             (cid for cid in lot.first_bid_candidates
              if can_add_player(self._by_id[cid], lot.player, self.settings)
@@ -287,9 +293,15 @@ class AuctionEngine:
         lot.passed_ids.discard(manager_id)
         self._record("withdraw", lot.player.player_id, manager_id=manager_id)
 
-        if was_first:
+        if lot.status == "awaiting_first_bid":
+            # Withdrawal during the first-bid phase removes the manager
+            # from the candidate queue wherever they sit in it; if nobody
+            # is left, the lot closes unsold instead of stranding.
             lot.first_bid_candidates = [c for c in lot.first_bid_candidates if c != manager_id]
-            self._advance_first_bidder(lot)
+            if not lot.alive_ids:
+                self._close_lot(lot, sold=False)
+            elif was_first:
+                self._advance_first_bidder(lot)
             return
         if was_leader:
             remaining = [b for b in lot.bids if b.manager_id not in lot.withdrawn_ids]

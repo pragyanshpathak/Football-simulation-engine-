@@ -91,6 +91,35 @@ class FirstBidTests(unittest.TestCase):
             self.assertEqual(mgr.budget_eur, e.settings.budget_per_manager_eur)
             self.assertEqual(mgr.squad, [])
 
+    def test_both_withdraw_during_first_bid_closes_unsold(self):
+        # Regression: non-current manager withdraws first, then current --
+        # the lot used to strand forever waiting on a withdrawn manager.
+        e = make_engine()
+        player = first_player(e)
+        lot = e.start_next_lot(player=player, first_bidder_id="m1")
+        e.withdraw("m2")  # not the current first bidder
+        self.assertEqual(lot.status, "awaiting_first_bid")
+        self.assertEqual(lot.current_turn_id, "m1")
+        e.withdraw("m1")  # current withdraws; advance skips withdrawn m2 -> m3
+        self.assertEqual(lot.status, "awaiting_first_bid")
+        self.assertEqual(lot.current_turn_id, "m3")
+        e.withdraw("m3")  # last manager out -> lot closes unsold
+        self.assertEqual(lot.status, "unsold")
+        self.assertEqual(player.status, "unsold")
+        # And the next lot can start straight away.
+        lot2 = e.start_next_lot(player=first_player(e, "Player Two"), first_bidder_id="m3")
+        self.assertEqual(lot2.status, "awaiting_first_bid")
+
+    def test_withdraw_then_pass_skips_withdrawn_candidate(self):
+        e = make_engine()
+        lot = e.start_next_lot(player=first_player(e), first_bidder_id="m1")
+        e.withdraw("m2")       # not current
+        e.pass_first_bid("m1")  # advance must skip withdrawn m2 -> m3
+        self.assertEqual(lot.current_turn_id, "m3")
+        e.place_first_bid("m3", 5_000_000)
+        self.assertEqual(lot.leader_id, "m3")
+        self.assertEqual(lot.status, "active")
+
     def test_random_first_bidder_is_a_manager(self):
         for seed in range(5):
             e = make_engine(seed=seed)
