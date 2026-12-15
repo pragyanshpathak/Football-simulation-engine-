@@ -363,35 +363,15 @@ def save_manager_save_file(payload: dict[str, Any], save_name: str | None, user_
     return save_path
 
 
-def run_detailed_match_nonblocking(home: str, away: str, is_final: bool = False) -> tuple[int, int, list[str]]:
-    """Run simulate_detailed_match without blocking sleeps/inputs and return (hg, ag, clean_log_lines)."""
-    buf = io.StringIO()
-    orig_sleep = mm.time.sleep
-    orig_input = __builtins__["input"] if isinstance(__builtins__, dict) else __builtins__.input
-    mm.time.sleep = lambda *_a, **_kw: None
+def run_detailed_match_structured(home: str, away: str, choice_handler=None,
+                                  is_final: bool = False, managed_team: str | None = None):
+    """Run the new attribute-based match engine; return DetailedMatchResult.
 
-    # Patch input inside mm module namespace temporarily so display_match_squads doesn't block
-    setattr(mm, "input", lambda *_a, **_kw: "")
-    try:
-        with redirect_stdout(buf):
-            hg, ag = mm.simulate_detailed_match(home, away, is_final=is_final)
-    finally:
-        mm.time.sleep = orig_sleep
-        if hasattr(mm, "input"):
-            delattr(mm, "input")
-    lines = [strip_ansi(line) for line in buf.getvalue().splitlines() if line.strip()]
-    return int(hg), int(ag), lines
-
-
-def run_detailed_match_with_choices(home: str, away: str, choice_handler=None, is_final: bool = False) -> tuple[int, int, list[str]]:
-    """Run simulate_detailed_match, letting decision events call choice_handler(event).
-
-    ``choice_handler`` may be sync or async; it returns the 1-based option index
-    (or None to skip). Sleeps are skipped so the match runs fast.
+    The engine is pure (no prints/sleeps/input), so no stdout capture or
+    monkeypatching is needed. ``choice_handler(event)`` may be sync or
+    async and returns the 1-based option index (or None).
     """
-    buf = io.StringIO()
-    orig_sleep = mm.time.sleep
-    mm.time.sleep = lambda *_a, **_kw: None
+    from match_engine import find_squad, simulate_match_detailed
 
     def bridge(event):
         if choice_handler is None:
@@ -401,16 +381,27 @@ def run_detailed_match_with_choices(home: str, away: str, choice_handler=None, i
             return asyncio.run(result)
         return result
 
-    setattr(mm, "input", lambda *_a, **_kw: "")
-    try:
-        with redirect_stdout(buf):
-            hg, ag = mm.simulate_detailed_match(home, away, is_final=is_final, choice_callback=bridge)
-    finally:
-        mm.time.sleep = orig_sleep
-        if hasattr(mm, "input"):
-            delattr(mm, "input")
-    lines = [strip_ansi(line) for line in buf.getvalue().splitlines() if line.strip()]
-    return int(hg), int(ag), lines
+    return simulate_match_detailed(
+        find_squad(mm.real_squads, home), find_squad(mm.real_squads, away),
+        home, away, managed_team=managed_team or home,
+        choice_callback=bridge if choice_handler is not None else None,
+        decision_templates=mm.MATCH_EVENT_CHOICES,
+    )
+
+
+def run_detailed_match_nonblocking(home: str, away: str, is_final: bool = False,
+                                   managed_team: str | None = None) -> tuple[int, int, list[str]]:
+    """Backward-compatible wrapper: (home_goals, away_goals, commentary_lines)."""
+    result = run_detailed_match_structured(home, away, None, is_final, managed_team)
+    return int(result.home_goals), int(result.away_goals), result.lines
+
+
+def run_detailed_match_with_choices(home: str, away: str, choice_handler=None,
+                                    is_final: bool = False,
+                                    managed_team: str | None = None) -> tuple[int, int, list[str]]:
+    """Backward-compatible wrapper letting decision events call choice_handler(event)."""
+    result = run_detailed_match_structured(home, away, choice_handler, is_final, managed_team)
+    return int(result.home_goals), int(result.away_goals), result.lines
 
 
 def finish_detailed_fixture(state: dict[str, Any], fixture: dict[str, Any], hg: int, ag: int, lines: list[str]) -> dict[str, Any]:

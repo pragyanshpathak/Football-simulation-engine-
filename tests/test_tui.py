@@ -3,10 +3,17 @@ import tempfile
 import unittest
 
 from textual.command import CommandPalette
-from textual.widgets import DataTable, Static
+from textual.widgets import Button, DataTable, Static
 
 from tui.app import FootballApp
-from tui.manager_career import CareerEventModal, ManagerDashboardScreen, ManagerSetupScreen
+from tui.manager_career import (
+    CareerEventModal,
+    ManagerDashboardScreen,
+    ManagerSetupScreen,
+    MatchDecisionModal,
+    MatchPreviewModal,
+    MatchReportModal,
+)
 from tui.player_career import PlayerCareerScreen, PlayerCareerSetupScreen, QuickMatchScreen
 
 
@@ -24,6 +31,51 @@ class TextualPilotTests(unittest.IsolatedAsyncioTestCase):
             await pilot.pause()
             await pilot.click("#qm-back")
             await pilot.pause()
+
+    async def test_detailed_match_preview_decisions_and_report(self):
+        app = FootballApp()
+        async with app.run_test(size=(140, 45)) as pilot:
+            await pilot.pause()
+            await pilot.click("#menu-manager")
+            await pilot.pause()
+            self.assertIsInstance(app.screen, ManagerSetupScreen)
+            await pilot.click("#mm-start-btn")
+            await pilot.pause()
+            self.assertIsInstance(app.screen, ManagerDashboardScreen)
+            dash = app.screen
+            await pilot.click("#btn-adv-next")
+            await pilot.pause()
+            for _ in range(20):
+                if not isinstance(app.screen, CareerEventModal):
+                    break
+                await pilot.press("escape")
+                await pilot.pause()
+            self.assertIsInstance(app.screen, ManagerDashboardScreen)
+
+            dash.query_one("#btn-play-detail", Button).press()
+            await pilot.pause()
+            await pilot.pause()
+            self.assertIsInstance(app.screen, MatchPreviewModal)
+            preview_text = "\n".join(str(s.render()) for s in app.screen.query(Static))
+            self.assertIn("Prediction", preview_text)
+            self.assertIn("xG", preview_text)
+
+            app.screen.query_one("#mp-kick", Button).press()
+            # Decisions pause the worker: answer them until the report shows.
+            for _ in range(60):
+                await pilot.pause()
+                if isinstance(app.screen, MatchReportModal):
+                    break
+                if isinstance(app.screen, MatchDecisionModal):
+                    app.screen.query_one("#md-choice-1", Button).press()
+            self.assertIsInstance(app.screen, MatchReportModal)
+            self.assertIn(" - ", app.screen.title_text)
+            played = [f for f in dash.state["fixtures"]
+                      if f["status"] == "played" and dash.managed_team in (f["home"], f["away"])]
+            self.assertTrue(played)
+            app.screen.query_one("#mr-close", Button).press()
+            await pilot.pause()
+            self.assertIsInstance(app.screen, ManagerDashboardScreen)
 
     async def test_player_career_flow(self):
         app = FootballApp()

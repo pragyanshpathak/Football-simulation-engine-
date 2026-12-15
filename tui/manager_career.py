@@ -26,6 +26,7 @@ from textual.widgets import (
 )
 
 import manager_mode_career_3 as mm
+from match_engine import find_squad, predict_match, resolve_starting_xi
 from stadium import stadiums as st
 from tui import helpers, season_sim
 
@@ -205,6 +206,71 @@ class ManagerSetupScreen(Screen):
         self.app.pop_screen()
 
 
+def _prob_bar(pct: float, width: int = 18) -> str:
+    filled = int(round(pct * width))
+    return "█" * filled + "░" * (width - filled)
+
+
+class MatchPreviewModal(ModalScreen[str | None]):
+    """Pre-match preview: prediction bars, team ratings and both XIs.
+
+    Dismisses with "kick" (play detailed), "quick" (quick-sim instead),
+    or None (cancel).
+    """
+
+    BINDINGS = [("escape", "cancel", "Cancel")]
+
+    def __init__(self, fixture: dict[str, Any], home_squad: list, away_squad: list,
+                 home_formation: str = "4-3-3", away_formation: str = "4-3-3") -> None:
+        super().__init__()
+        self.fixture = fixture
+        self.home_squad = home_squad
+        self.away_squad = away_squad
+        self.home_formation = home_formation
+        self.away_formation = away_formation
+        self.prediction = predict_match(home_squad, away_squad, home_formation, away_formation)
+
+    def _xi_lines(self, squad: list, formation: str) -> str:
+        xi = resolve_starting_xi(squad, formation)
+        return "\n".join(
+            f"{p.get('_slot', p['position']):>4}  {p['name']:<22} {p['rating']}" for p in xi)
+
+    def compose(self) -> ComposeResult:
+        pred = self.prediction
+        hp, ap = pred.home_profile, pred.away_profile
+        home, away = self.fixture["home"], self.fixture["away"]
+        with Vertical(classes="modal-overlay"):
+            with Vertical(classes="modal-dialog"):
+                yield Label(f"⚽ {home} vs {away}", classes="modal-title")
+                yield Static(
+                    f"📊 Prediction — {home} {_prob_bar(pred.home_win)} {pred.home_win:.0%}   •   "
+                    f"Draw {_prob_bar(pred.draw)} {pred.draw:.0%}   •   "
+                    f"{away} {_prob_bar(pred.away_win)} {pred.away_win:.0%}\n"
+                    f"Expected goals (xG): {pred.home_xg:.2f} – {pred.away_xg:.2f}   •   "
+                    f"Most likely score: {pred.likely_score[0]}-{pred.likely_score[1]}\n"
+                    f"Ratings — Attack {hp['attack']:.1f}–{ap['attack']:.1f} • "
+                    f"Midfield {hp['midfield']:.1f}–{ap['midfield']:.1f} • "
+                    f"Defense {hp['defense']:.1f}–{ap['defense']:.1f} • "
+                    f"GK {hp['goalkeeper']:.1f}–{ap['goalkeeper']:.1f}")
+                with Horizontal():
+                    with Vertical(classes="panel"):
+                        yield Label(f"{home} ({self.home_formation})", classes="panel-title")
+                        yield Static(self._xi_lines(self.home_squad, self.home_formation))
+                    with Vertical(classes="panel"):
+                        yield Label(f"{away} ({self.away_formation})", classes="panel-title")
+                        yield Static(self._xi_lines(self.away_squad, self.away_formation))
+                with Horizontal(classes="toolbar"):
+                    yield Button("▶ Kick Off (Detailed)", variant="success", id="mp-kick")
+                    yield Button("Quick Sim", id="mp-quick")
+                    yield Button("Cancel", id="mp-cancel")
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        self.dismiss({"mp-kick": "kick", "mp-quick": "quick"}.get(str(event.button.id)))
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+
 class MatchDecisionModal(ModalScreen[int | None]):
     """An in-match manager decision: pick one option that changes the match."""
 
@@ -214,12 +280,16 @@ class MatchDecisionModal(ModalScreen[int | None]):
         super().__init__()
         self.event = event
 
+    _ICONS = {"penalty": "🎯", "free_kick": "🎯", "corner": "🚩", "keeper": "🧤",
+              "injury": "🤕", "boardroom": "💼", "dressing_room": "🗣️", "crowd": "📣"}
+
     def compose(self) -> ComposeResult:
         ev = self.event
+        icon = self._ICONS.get(str(ev.get("key") or ""), "⚡")
         with Vertical(classes="modal-overlay"):
             with Vertical(classes="modal-dialog"):
                 yield Label(
-                    f"⚡ {ev.get('minute', '?')}' - {ev['title']}  ({ev.get('score', '')})",
+                    f"{icon} {ev.get('minute', '?')}' - {ev['title']}  ({ev.get('score', '')})",
                     classes="modal-title",
                 )
                 yield Static(ev["text"])
@@ -265,15 +335,27 @@ class MatchReportModal(ModalScreen[None]):
 
     BINDINGS = [("escape", "close", "Close")]
 
-    def __init__(self, title: str, lines: list[str]) -> None:
+    def __init__(self, title: str, lines: list[str], result=None) -> None:
         super().__init__()
         self.title_text = title
         self.lines = lines
+        self.result = result
 
     def compose(self) -> ComposeResult:
         with Vertical(classes="modal-overlay"):
             with Vertical(classes="modal-dialog"):
                 yield Label(self.title_text, classes="modal-title")
+                if self.result is not None:
+                    pred = self.result.prediction
+                    hs, as_ = self.result.stats["home"], self.result.stats["away"]
+                    yield Static(
+                        f"📊 Prediction was — Home {pred.home_win:.0%} • Draw {pred.draw:.0%} • "
+                        f"Away {pred.away_win:.0%} (xG {pred.home_xg:.2f}–{pred.away_xg:.2f})\n"
+                        f"Possession {hs['possession']}%–{as_['possession']}% • "
+                        f"Shots {hs['shots']}–{as_['shots']} (on target {hs['on_target']}–{as_['on_target']}) • "
+                        f"xG {hs['xg']:.2f}–{as_['xg']:.2f} • "
+                        f"Cards {hs['yellow_cards']}Y/{hs['red_cards']}R – {as_['yellow_cards']}Y/{as_['red_cards']}R",
+                        classes="stat-banner")
                 yield RichLog(id="mr-log", markup=False)
                 yield Button("Continue", variant="success", id="mr-close")
 
@@ -1430,10 +1512,33 @@ class ManagerDashboardScreen(Screen):
             return
         fixture = todays[0]
         if detailed:
-            self._play_detailed(fixture)
+            self._show_match_preview(fixture)
             return
         res = helpers.career_resolve_fixture(self.state, fixture, detailed=False)
         self._finish_matchday(fixture, res, detailed=False)
+
+    def _show_match_preview(self, fixture: dict[str, Any]) -> None:
+        """Show win probabilities + both XIs before a detailed match."""
+        try:
+            home_squad = find_squad(mm.real_squads, fixture["home"])
+            away_squad = find_squad(mm.real_squads, fixture["away"])
+        except ValueError as exc:
+            self.notify(str(exc), severity="error")
+            return
+        managed = self.managed_team
+        home_formation = self.formation if fixture["home"] == managed else "4-3-3"
+        away_formation = self.formation if fixture["away"] == managed else "4-3-3"
+
+        def _after(choice: str | None) -> None:
+            if choice == "kick":
+                self._play_detailed(fixture)
+            elif choice == "quick":
+                res = helpers.career_resolve_fixture(self.state, fixture, detailed=False)
+                self._finish_matchday(fixture, res, detailed=False)
+
+        self.app.push_screen(
+            MatchPreviewModal(fixture, home_squad, away_squad, home_formation, away_formation),
+            _after)
 
     def _play_detailed(self, fixture: dict[str, Any]) -> None:
         """Run the detailed match in a thread so decision events can pause for the user's pick."""
@@ -1446,13 +1551,15 @@ class ManagerDashboardScreen(Screen):
             exit_on_error=False,
         )
 
-    async def _run_detailed_worker(self, fixture: dict[str, Any]) -> tuple[int, int, list[str]]:
+    async def _run_detailed_worker(self, fixture: dict[str, Any]):
         self._app_loop = asyncio.get_running_loop()
         return await asyncio.to_thread(
-            helpers.run_detailed_match_with_choices,
+            helpers.run_detailed_match_structured,
             fixture["home"],
             fixture["away"],
             self._ask_match_choice,
+            False,
+            self.managed_team,
         )
 
     def _ask_match_choice(self, event: dict[str, Any]) -> int | None:
@@ -1477,14 +1584,15 @@ class ManagerDashboardScreen(Screen):
             result = event.worker.result
             if not fixture or not result:
                 return
-            hg, ag, lines = result
-            res = helpers.finish_detailed_fixture(self.state, fixture, hg, ag, lines)
-            self._finish_matchday(fixture, res, detailed=True)
+            res = helpers.finish_detailed_fixture(
+                self.state, fixture, result.home_goals, result.away_goals, result.lines)
+            self._finish_matchday(fixture, res, detailed=True, match_result=result)
         elif event.state == WorkerState.ERROR:
             self._detailed_fixture = None
             self.notify(f"Detailed match failed: {event.worker.error}", severity="error")
 
-    def _finish_matchday(self, fixture: dict[str, Any], res: dict[str, Any], detailed: bool) -> None:
+    def _finish_matchday(self, fixture: dict[str, Any], res: dict[str, Any], detailed: bool,
+                         match_result=None) -> None:
         # Ensure today's AI fixtures also complete if any remained
         for f in self.state["fixtures"]:
             if f["date"] == self.state["current_date"] and f["status"] == "scheduled" and self.managed_team not in (f["home"], f["away"]):
@@ -1497,7 +1605,8 @@ class ManagerDashboardScreen(Screen):
         )
         if detailed and res["lines"]:
             self.app.push_screen(
-                MatchReportModal(f"{fixture['home']} {res['hg']} - {res['ag']} {fixture['away']}", res["lines"])
+                MatchReportModal(f"{fixture['home']} {res['hg']} - {res['ag']} {fixture['away']}",
+                                 res["lines"], result=match_result)
             )
         self._refresh_header()
         self._refresh_calendar()

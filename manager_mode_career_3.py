@@ -2351,30 +2351,18 @@ def get_team_strength(team_name):
 
 
 def process_match_performance(scorer, assister):
-    """Update player stats after a goal is scored"""
+    """Update player stats after a goal: counters + morale only.
+
+    (The old implementation also drifted ``rating`` by +0.1/+0.05 floats
+    per goal, which permanently inflated ratings over a season; ratings
+    are now match inputs, not outputs.)
+    """
     if scorer:
-        # Update scorer's stats
-        if 'goals' not in scorer:
-            scorer['goals'] = 0
-        scorer['goals'] += 1
-        
-        # Small rating boost for scoring
-        if 'rating' in scorer:
-            scorer['rating'] = min(99, scorer['rating'] + 0.1)
-        # Goals lift morale
-        scorer['morale'] = max(0, min(100, scorer.get('morale', 60) + 1))
-
+        scorer['goals'] = scorer.get('goals', 0) + 1
+        scorer['morale'] = max(0, min(100, scorer.get('morale', 60) + 3))
     if assister:
-        # Update assister's stats
-        if 'assists' not in assister:
-            assister['assists'] = 0
-        assister['assists'] += 1
-
-        # Small rating boost for assisting
-        if 'rating' in assister:
-            assister['rating'] = min(99, assister['rating'] + 0.05)
-        # Assists lift morale too
-        assister['morale'] = max(0, min(100, assister.get('morale', 60) + 1))
+        assister['assists'] = assister.get('assists', 0) + 1
+        assister['morale'] = max(0, min(100, assister.get('morale', 60) + 2))
 
 MATCH_EVENT_CHOICES: dict[str, dict] = {
     "boardroom": {
@@ -2494,414 +2482,81 @@ def choose_match_event(callback=None, event_key=None, minute=None, score=None, t
     return chosen["effect"]
 
 
-def simulate_detailed_match(home, away, is_final=False, choice_callback=None):
-    # Display squads before match
-    display_match_squads(home, away)
-    
-    print(f"\n{Colors.BOLD}{Colors.CYAN}⚽ Match Simulation{Colors.RESET}")
-    print(f"{Colors.CYAN}=" * 60)
-    print(f"{Colors.BOLD}{Colors.WHITE}🏟️ {home} vs {away}{Colors.RESET}")
-    print(f"{Colors.CYAN}=" * 60)
-    
-    # Initialize match stats
-    home_stats = {
-        "goals": 0,
-        "shots": 0,
-        "shots_on_target": 0,
-        "possession": 0,
-        "yellow_cards": [],
-        "red_cards": [],
-        "scorers": [],
-        "players": [],
-        "team_rating": 0,
-        "momentum": 1.0  # New momentum factor
-    }
-    
-    away_stats = {
-        "goals": 0,
-        "shots": 0,
-        "shots_on_target": 0,
-        "possession": 0,
-        "yellow_cards": [],
-        "red_cards": [],
-        "scorers": [],
-        "players": [],
-        "team_rating": 0,
-        "momentum": 1.0  # New momentum factor
-    }
-    
-    # Get players and calculate team ratings
-    for league_teams in real_squads.values():
-        if home in league_teams:
-            home_stats["players"] = sorted(league_teams[home], key=lambda x: x["rating"], reverse=True)
-            home_stats["team_rating"] = sum(p["rating"] for p in home_stats["players"]) / max(1, len(home_stats["players"]))
-        if away in league_teams:
-            away_stats["players"] = sorted(league_teams[away], key=lambda x: x["rating"], reverse=True)
-            away_stats["team_rating"] = sum(p["rating"] for p in away_stats["players"]) / max(1, len(away_stats["players"]))
-    
-    # Print team ratings
-    print(f"\n{Colors.BOLD}{Colors.CYAN}Team Ratings:{Colors.RESET}")
-    print(f"{Colors.WHITE}{home}: {home_stats['team_rating']:.1f}{Colors.RESET}")
-    print(f"{Colors.WHITE}{away}: {away_stats['team_rating']:.1f}{Colors.RESET}")
-    print(f"{Colors.CYAN}=" * 60)
-    
-    def get_random_player(team_stats, exclude_red_cards=True, attacking=False):
-        available_players = [p for p in team_stats["players"] 
-                           if not exclude_red_cards or p["name"] not in team_stats["red_cards"]]
-        if attacking:
-            # For attacking actions, prefer forwards and attacking midfielders
-            attacking_positions = ["ST", "CF", "LW", "RW", "CAM"]
-            attacking_players = [p for p in available_players if p["position"] in attacking_positions]
-            if attacking_players:
-                available_players = attacking_players
-        
-        if available_players:
-            # Better players and high-morale players are more likely to be involved
-            weights = [(p["rating"] ** 2) * (0.4 + float(p.get("morale", 60)) / 100.0)
-                       for p in available_players]
-            return random.choices(available_players, weights=weights)[0]
-        return None
+def simulate_detailed_match(home, away, is_final=False, choice_callback=None,
+                            managed_team=None, home_formation="4-3-3",
+                            away_formation="4-3-3"):
+    """Detailed match via the attribute-based match engine (match_engine).
 
-    def get_random_assister(team_stats, scorer):
-        available_players = [p for p in team_stats["players"] 
-                           if p["name"] != scorer["name"] and p["name"] not in team_stats["red_cards"]]
-        if available_players:
-            # Prefer midfielders and forwards for assists
-            playmaker_positions = ["CAM", "CM", "LW", "RW", "ST", "CF"]
-            playmakers = [p for p in available_players if p["position"] in playmaker_positions]
-            if playmakers:
-                available_players = playmakers
-            weights = [(p["rating"] ** 1.5) * (0.4 + float(p.get("morale", 60)) / 100.0)
-                       for p in available_players]
-            return random.choices(available_players, weights=weights)[0]
-        return None
+    Console/TUI compatibility adapter: resolves squads by team name,
+    streams the engine's commentary to stdout (the TUI helpers capture
+    it, or use ``run_detailed_match_structured`` to skip printing), and
+    applies post-match morale/counter updates to the original player
+    dicts. ``choice_callback(event)`` returns a 1-based option index for
+    in-match decisions; when None, decisions are prompted on the console.
+    """
+    from match_engine import find_squad, simulate_match_detailed
 
-    def generate_commentary(minute, event_type, team, player=None, assister=None):
-        if event_type == "shot_saved":
-            return [
-                f"{Colors.YELLOW}🧤 {minute}' Great save! {player['name']}'s shot is denied!{Colors.RESET}",
-                f"{Colors.YELLOW}🧤 {minute}' Brilliant goalkeeping to stop {player['name']}'s attempt!{Colors.RESET}",
-                f"{Colors.YELLOW}🧤 {minute}' The keeper makes a fantastic save from {player['name']}!{Colors.RESET}"
-            ]
-        elif event_type == "shot_missed":
-            return [
-                f"{Colors.BRIGHT_RED}📌 {minute}' {player['name']} fires wide of the target!{Colors.RESET}",
-                f"{Colors.BRIGHT_RED}📌 {minute}' Close! {player['name']}'s shot goes just over the bar!{Colors.RESET}",
-                f"{Colors.BRIGHT_RED}📌 {minute}' {player['name']} misses a good chance!{Colors.RESET}"
-            ]
-        elif event_type == "goal":
-            if assister:
-                return [
-                    f"{Colors.GREEN}⚽ {minute}' GOOOAL! {player['name']} scores for {team}! Assisted by {assister['name']}!{Colors.RESET}",
-                    f"{Colors.GREEN}⚽ {minute}' Brilliant finish by {player['name']}! Great assist from {assister['name']}!{Colors.RESET}",
-                    f"{Colors.GREEN}⚽ {minute}' {player['name']} finds the net! {assister['name']} with the assist!{Colors.RESET}"
-                ]
-            else:
-                return [
-                    f"{Colors.GREEN}⚽ {minute}' GOOOAL! {player['name']} scores for {team}!{Colors.RESET}",
-                    f"{Colors.GREEN}⚽ {minute}' Brilliant solo goal by {player['name']}!{Colors.RESET}",
-                    f"{Colors.GREEN}⚽ {minute}' {player['name']} finds the net!{Colors.RESET}"
-                ]
-        elif event_type == "yellow_card":
-            return [
-                f"{Colors.YELLOW}🟨 {minute}' Yellow card shown to {player['name']}!{Colors.RESET}",
-                f"{Colors.YELLOW}🟨 {minute}' {player['name']} goes into the referee's book!{Colors.RESET}",
-                f"{Colors.YELLOW}🟨 {minute}' Booking for {player['name']} after a bad foul!{Colors.RESET}"
-            ]
-        elif event_type == "red_card":
-            return [
-                f"{Colors.RED}🟥 {minute}' RED CARD! {player['name']} is sent off!{Colors.RESET}",
-                f"{Colors.RED}🟥 {minute}' {player['name']} receives a straight red card!{Colors.RESET}",
-                f"{Colors.RED}🟥 {minute}' Disaster for {team}! {player['name']} is shown a red card!{Colors.RESET}"
-            ]
-        elif event_type == "possession":
-            return [
-                f"{Colors.BLUE}⚽ {minute}' {team} controlling the game with good possession.{Colors.RESET}",
-                f"{Colors.BLUE}⚽ {minute}' Nice passing sequence from {team}.{Colors.RESET}",
-                f"{Colors.BLUE}⚽ {minute}' {team} keeping the ball well.{Colors.RESET}"
-            ]
-    
-    # Calculate initial possession based on team ratings
-    total_rating = home_stats["team_rating"] + away_stats["team_rating"]
-    base_home_possession = (home_stats["team_rating"] / total_rating) * 100
-    
-    # Add home advantage to possession
-    home_advantage = 5  # 5% home advantage
-    home_stats["possession"] = min(75, base_home_possession + home_advantage)
-    away_stats["possession"] = 100 - home_stats["possession"]
-    
-    # Simulate match
-    minutes = list(range(1, 91))
-    first_half_extra = random.randint(1, 3)
-    second_half_extra = random.randint(2, 5)
-    
-    # Add extra time minutes
-    for i in range(first_half_extra):
-        minutes.insert(45, 45)
-    for i in range(second_half_extra):
-        minutes.append(90)
-    
-    last_update = 0
-    last_event_minute = 0
+    home_squad = find_squad(real_squads, home)
+    away_squad = find_squad(real_squads, away)
+    managed = managed_team if managed_team in (home, away) else home
 
-    # In-match manager decisions: 2-3 random events per detailed match
-    current_managed = globals().get("managed_team")
-    managed = current_managed if current_managed in (home, away) else home
-    managed_stats = home_stats if managed == home else away_stats
-    match_effects = {"shot_quality": 0.0, "threshold": 0.0, "keeper": 0.0}
-    event_minutes = sorted(random.sample(range(5, 89), k=random.randint(2, 3)))
-    event_pool = random.sample(list(MATCH_EVENT_CHOICES.keys()), k=len(event_minutes))
-    event_queue = list(zip(event_minutes, event_pool))
+    def _emit(event):
+        color = (Colors.GREEN if event.kind == "goal"
+                 else Colors.YELLOW if event.kind in ("save", "miss", "yellow_card")
+                 else Colors.RED if event.kind == "red_card"
+                 else Colors.BOLD if event.kind in ("prediction", "fulltime")
+                 else "")
+        for line in event.text.splitlines():
+            print(f"{color}{line}{Colors.RESET}" if color else line)
+        if event.kind == "goal":
+            time.sleep(0.8)
+        elif event.kind in ("decision", "save", "miss"):
+            time.sleep(0.15)
 
-    for minute in minutes:
-        # Show extra time announcements
-        if minute == 45 and first_half_extra > 0 and last_update != 45:
-            print(f"\n{Colors.YELLOW}⏱️ {first_half_extra} minutes of added time in the first half{Colors.RESET}")
-            last_update = 45
-        elif minute == 90 and second_half_extra > 0 and last_update != 90:
-            print(f"\n{Colors.YELLOW}⏱️ {second_half_extra} minutes of added time{Colors.RESET}")
-            last_update = 90
+    def _console_choice(event):
+        print(f"\n{Colors.BOLD}{Colors.MAGENTA}--- MATCH EVENT ({event['minute']}'): {event['title']} ---{Colors.RESET}")
+        print(event["text"])
+        for i, opt in enumerate(event["options"], 1):
+            print(f"  [{i}] {opt['text']}")
+        raw = input("Your choice (Enter = random): ").strip()
+        try:
+            return int(raw)
+        except ValueError:
+            return None
 
-        # Manager decision event
-        if event_queue and minute == event_queue[0][0]:
-            _, event_key = event_queue.pop(0)
-            eff = choose_match_event(
-                callback=choice_callback,
-                event_key=event_key,
-                minute=minute,
-                score=f"{home} {home_stats['goals']} - {away_stats['goals']} {away}",
-                team_names=(home, away),
-            )
-            managed_stats["momentum"] = max(0.7, min(1.4, managed_stats["momentum"] + eff.get("momentum", 0)))
-            match_effects["shot_quality"] += eff.get("shot_quality", 0)
-            match_effects["threshold"] += eff.get("threshold", 0)
-            match_effects["keeper"] += eff.get("keeper", 0)
-            if eff.get("injury_risk") and random.random() < eff["injury_risk"]:
-                managed_stats["momentum"] = max(0.7, managed_stats["momentum"] - 0.2)
-                print(f"{Colors.RED}💥 Injury worsens! {managed} lose momentum.{Colors.RESET}")
-            if "penalty" in eff and random.random() < 0.5 + eff["penalty"]:
-                # Prefer the designated penalty taker, fall back to random attacker
-                penalty_takers = [p for p in attacking_team.get("players", [])
-                                  if p.get("penalty_taker") and p["name"] not in attacking_team.get("red_cards", [])]
-                shooter = penalty_takers[0] if penalty_takers else get_random_player(managed_stats, attacking=True)
-                if shooter:
-                    managed_stats["shots"] += 1
-                    if random.random() < 0.78:
-                        managed_stats["goals"] += 1
-                        managed_stats["shots_on_target"] += 1
-                        managed_stats["scorers"].append((minute, shooter, None))
-                        process_match_performance(shooter, None)
-                        print(f"{Colors.GREEN}⚽ {minute}' PENALTY CONVERTED! {shooter['name']} makes no mistake!{Colors.RESET}")
-                    else:
-                        print(f"{Colors.YELLOW}🧤 {minute}' Penalty saved! The keeper guesses right.{Colors.RESET}")
-            if "free_kick" in eff:
-                fk_takers = [p for p in attacking_team.get("players", [])
-                             if p.get("free_kick_taker") and p["name"] not in attacking_team.get("red_cards", [])]
-                taker = fk_takers[0] if fk_takers else get_random_player(managed_stats, attacking=True)
-                if taker:
-                    managed_stats["shots"] += 1
-                    scored = random.random() < 0.22 + (taker.get("rating", 60) - 60) / 200
-                    if scored:
-                        managed_stats["goals"] += 1
-                        managed_stats["shots_on_target"] += 1
-                        managed_stats["scorers"].append((minute, taker, None))
-                        process_match_performance(taker, None)
-                        print(f"{Colors.GREEN}⚽ {minute}' FREE-KICK GOAL! {taker['name']} curls it into the top corner!{Colors.RESET}")
-                    else:
-                        print(f"{Colors.YELLOW}🧤 {minute}' Free-kick goes over the bar!{Colors.RESET}")
-            if "corner" in eff:
-                ct_takers = [p for p in attacking_team.get("players", [])
-                             if p.get("corner_taker") and p["name"] not in attacking_team.get("red_cards", [])]
-                taker = ct_takers[0] if ct_takers else get_random_player(managed_stats, attacking=True)
-                if taker:
-                    managed_stats["shots"] += 1
-                    scored = random.random() < 0.18 + eff["corner"] + (taker.get("rating", 60) - 60) / 250
-                    if scored:
-                        managed_stats["goals"] += 1
-                        managed_stats["shots_on_target"] += 1
-                        managed_stats["scorers"].append((minute, taker, None))
-                        process_match_performance(taker, None)
-                        print(f"{Colors.GREEN}⚽ {minute}' CORNER GOAL! {taker['name']} rises highest to head it in!{Colors.RESET}")
-                    else:
-                        print(f"{Colors.YELLOW}🧤 {minute}' Corner cleared away by the defence!{Colors.RESET}")
-            time.sleep(0.5)
-        
-        # Event probability based on time since last event
-        base_event_prob = 0.4 + (minute - last_event_minute) * 0.02  # Increased chance of events as time passes
-        event_prob = random.random()
-        
-        # Determine attacking team based on momentum and team strength
-        home_attack_prob = (
-            0.55 +  # Base home advantage
-            (home_stats["team_rating"] - away_stats["team_rating"]) * 0.01 +  # Team rating difference
-            (home_stats["momentum"] - away_stats["momentum"]) * 0.1  # Momentum factor
-        )
-        
-        attacking_team = home_stats if random.random() < home_attack_prob else away_stats
-        defending_team = away_stats if attacking_team == home_stats else home_stats
-        
-        # Shot event (increased probability)
-        if event_prob < base_event_prob:
-            shooter = get_random_player(attacking_team, attacking=True)
-            if not shooter:
+    result = simulate_match_detailed(
+        home_squad, away_squad, home, away,
+        home_formation=home_formation, away_formation=away_formation,
+        managed_team=managed,
+        choice_callback=choice_callback if choice_callback is not None else _console_choice,
+        decision_templates=MATCH_EVENT_CHOICES,
+        on_event=_emit,
+    )
+
+    # Post-match updates on the original player dicts (copies carried _source).
+    for _side, scorer, assister in result.scorer_records:
+        for player, is_scorer in ((scorer, True), (assister, False)):
+            if player is None:
                 continue
-            
-            attacking_team["shots"] += 1
-            last_event_minute = minute
-            
-            # Calculate shot quality
-            rating_diff = (attacking_team["team_rating"] - defending_team["team_rating"]) / 100
-            home_bonus = 0.08 if attacking_team == home_stats else 0
-            
-            # Calculate time pressure factor - increases chances in last 15 minutes if tied
-            time_pressure = 0
-            if minute >= 75 and home_stats["goals"] == away_stats["goals"]:
-                time_pressure = (minute - 75) / 200  # Gradually increases from 0 to 0.075
-                # Add small random spikes of pressure
-                if random.random() < 0.15:  # 15% chance of pressure spike
-                    time_pressure += 0.05
-            
-            # Calculate fatigue factor - teams get slightly more vulnerable late in game
-            fatigue_factor = min(0.05, (minute / 90) * 0.05)  # Increases up to 0.05
-            
-            shot_quality = (
-                (shooter["rating"] / 100) * 0.5 +      # Player skill (50% weight)
-                rating_diff * 0.2 +                    # Team difference (20% weight)
-                home_bonus +                           # Home advantage (8% bonus)
-                random.random() * 0.15 +               # Random factor (15% weight)
-                (0.06 if attacking_team["goals"] < defending_team["goals"] else 0) +  # Trailing team bonus
-                (attacking_team["momentum"] - 1.0) * 0.06 +  # Momentum bonus
-                (shooter.get("morale", 60) - 50) / 1000 +    # Player morale (-0.05 … +0.05)
-                time_pressure +                         # Time pressure bonus
-                (match_effects["shot_quality"] if attacking_team == managed_stats else 0)
-            )
-            
-            # Goal scoring limits per team
-            max_goals = 5  # Maximum goals per team
-            if attacking_team["goals"] >= max_goals:
-                shot_quality *= 0.5  # Much harder to score if already scored a lot
-            
-            # Adjust thresholds for more realistic goal frequency
-            if shot_quality > 0.58:  # Harder to get shots on target
-                attacking_team["shots_on_target"] += 1
-                
-                # Dynamic goal probability
-                base_threshold = 0.72  # Base threshold
-                
-                # Late game adjustments
-                if minute > 75:  # Late game period
-                    # If tied
-                    if home_stats["goals"] == away_stats["goals"]:
-                        base_threshold -= 0.08  # Moderate reduction in threshold
-                        # Random chance of easier goal
-                        if random.random() < 0.2:  # 20% chance
-                            base_threshold -= 0.05
-                    # One goal difference
-                    elif abs(home_stats["goals"] - away_stats["goals"]) == 1:
-                        base_threshold -= 0.06
-                    
-                    # Add fatigue factor
-                    base_threshold -= fatigue_factor
-                
-                # Additional adjustments
-                if attacking_team["goals"] < defending_team["goals"]:
-                    trailing_bonus = 0.07  # Trailing team bonus
-                    if minute > 80:  # Extra push in final 10 minutes
-                        trailing_bonus += 0.04
-                    base_threshold -= trailing_bonus
-                
-                # Random factor to break deadlocks
-                if home_stats["goals"] == away_stats["goals"] and random.random() < 0.2:  # 20% chance
-                    base_threshold -= 0.06
-
-                # Manager decision effects from in-match events
-                if attacking_team == managed_stats:
-                    base_threshold -= match_effects["threshold"]
-                else:
-                    base_threshold += match_effects["keeper"]  # our keeper's form
-
-                if shot_quality > base_threshold:  # Goal!
-                    assister = get_random_assister(attacking_team, shooter)
-                    attacking_team["goals"] += 1
-                    attacking_team["scorers"].append((minute, shooter, assister))
-                    
-                    # Track performance for scorer and assister
-                    process_match_performance(shooter, assister)
-                    
-                    # Update momentum with moderate impact
-                    momentum_boost = 0.15 if minute > 75 else 0.1
-                    attacking_team["momentum"] = min(1.4, attacking_team["momentum"] + momentum_boost)
-                    defending_team["momentum"] = max(0.7, defending_team["momentum"] - (momentum_boost * 0.6))
-                    
-                    commentary = generate_commentary(minute, "goal", 
-                                                  home if attacking_team == home_stats else away,
-                                                  shooter, assister)
-                    print(random.choice(commentary))
-                    print(f"\n{Colors.BOLD}Score: {home} {home_stats['goals']} - {away_stats['goals']} {away}{Colors.RESET}")
-                    time.sleep(2)
-                else:
-                    commentary = generate_commentary(minute, "shot_saved", None, shooter)
-                    print(random.choice(commentary))
-                    time.sleep(0.5)
+            original = player.get("_source")
+            if original is None:
+                continue
+            process_match_performance(original if is_scorer else None,
+                                      None if is_scorer else original)
+    if result.home_goals != result.away_goals:
+        home_won = result.home_goals > result.away_goals
+        for copy in result.used_copies:
+            original = copy.get("_source")
+            if original is None:
+                continue
+            if any(original is p for p in home_squad):
+                delta = 2 if home_won else -2
+            elif any(original is p for p in away_squad):
+                delta = -2 if home_won else 2
             else:
-                commentary = generate_commentary(minute, "shot_missed", None, shooter)
-                print(random.choice(commentary))
-                time.sleep(0.5)
-        
-        # Gradually normalize momentum (moderate normalization in late game)
-        momentum_decay = 0.8 if minute > 75 else 0.9
-        home_stats["momentum"] = 1.0 + (home_stats["momentum"] - 1.0) * momentum_decay
-        away_stats["momentum"] = 1.0 + (away_stats["momentum"] - 1.0) * momentum_decay
-        
-        # Small increase in event probability in late game if tied
-        if minute > 75 and home_stats["goals"] == away_stats["goals"]:
-            base_event_prob += 0.05  # Slightly more likely to have events in late game when tied
-        
-        if is_final:
-            time.sleep(0.3)
-    
-    # Calculate possession
-    total_events = home_stats["shots"] + away_stats["shots"] + len(home_stats["yellow_cards"]) + len(away_stats["yellow_cards"])
-    if total_events > 0:
-        home_stats["possession"] = round((home_stats["shots"] + len(home_stats["yellow_cards"])) / total_events * 100)
-        away_stats["possession"] = 100 - home_stats["possession"]
-    
-    # Match summary
-    print(f"\n{Colors.BOLD}{Colors.CYAN}📊 Match Summary{Colors.RESET}")
-    print(f"{Colors.CYAN}=" * 60)
-    print(f"{Colors.BOLD}{Colors.WHITE}Final Score: {home} {home_stats['goals']} - {away_stats['goals']} {away}{Colors.RESET}")
-    print(f"\n{Colors.BOLD}{Colors.CYAN}Match Stats:{Colors.RESET}")
-    print(f"{Colors.WHITE}Possession: {home} {home_stats['possession']}% - {away_stats['possession']}% {away}{Colors.RESET}")
-    print(f"{Colors.WHITE}Shots (On Target): {home} {home_stats['shots']}({home_stats['shots_on_target']}) - {away_stats['shots']}({away_stats['shots_on_target']}) {away}{Colors.RESET}")
-    
-    if home_stats["scorers"] or away_stats["scorers"]:
-        print(f"\n{Colors.BOLD}{Colors.CYAN}Scorers:{Colors.RESET}")
-        for minute, scorer, assister in home_stats["scorers"]:
-            if assister:
-                print(f"{Colors.WHITE}{home} - {minute}' {scorer['name']} (Assist: {assister['name']}){Colors.RESET}")
-            else:
-                print(f"{Colors.WHITE}{home} - {minute}' {scorer['name']}{Colors.RESET}")
-        for minute, scorer, assister in away_stats["scorers"]:
-            if assister:
-                print(f"{Colors.WHITE}{away} - {minute}' {scorer['name']} (Assist: {assister['name']}){Colors.RESET}")
-            else:
-                print(f"{Colors.WHITE}{away} - {minute}' {scorer['name']}{Colors.RESET}")
-    
-    if home_stats["yellow_cards"] or away_stats["yellow_cards"]:
-        print(f"\n{Colors.BOLD}{Colors.YELLOW}Yellow Cards:{Colors.RESET}")
-        for player in home_stats["yellow_cards"]:
-            print(f"{Colors.YELLOW}{home} - {player}{Colors.RESET}")
-        for player in away_stats["yellow_cards"]:
-            print(f"{Colors.YELLOW}{away} - {player}{Colors.RESET}")
-    
-    if home_stats["red_cards"] or away_stats["red_cards"]:
-        print(f"\n{Colors.BOLD}{Colors.RED}Red Cards:{Colors.RESET}")
-        for player in home_stats["red_cards"]:
-            print(f"{Colors.RED}{home} - {player}{Colors.RESET}")
-        for player in away_stats["red_cards"]:
-            print(f"{Colors.RED}{away} - {player}{Colors.RESET}")
-    
-    return home_stats["goals"], away_stats["goals"]
+                continue
+            original["morale"] = max(0, min(100, original.get("morale", 60) + delta))
+    return result.home_goals, result.away_goals
 
 
 
@@ -3278,7 +2933,7 @@ def _career_sim_fixture(state, fixture, detailed=False):
         return
     home, away = fixture["home"], fixture["away"]
     if detailed and state["managed_team"] in (home, away):
-        hg, ag = simulate_detailed_match(home, away)
+        hg, ag = simulate_detailed_match(home, away, managed_team=state["managed_team"])
     else:
         hs, ass = _career_team_strength(home), _career_team_strength(away)
         diff = (hs - ass) / 45.0

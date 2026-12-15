@@ -19,7 +19,8 @@ A terminal-based Python football simulation featuring **Player Career Mode**, **
 - **Manager Career Mode 3.0 (`manager_mode_career_3.py`)**:
   - Manage real clubs across leagues powered by `real_squads.py`.
   - Date-based calendar with League, Domestic Cup, and UEFA Champions League competitions.
-  - Squad tactics & formations, transfer market & AI transfers, contract management, youth academy & scouting, and ASCII stadium upgrades (`stadiums.py`, `stadium_components.py`).
+  - Squad tactics & formations, transfer market & AI transfers, contract management, youth academy & scouting, and ASCII stadium upgrades (`stadium/` package).
+  - Detailed matches use the attribute-based match engine (`match_engine.py`): position-aware XI ratings (age/morale/fatigue/formation fit), calibrated xG win/draw/loss prediction shown in a pre-match preview, minute-by-minute chances, set pieces, cards, injuries, substitutions and manager decisions, with a stats-rich report.
   - Save/load career progress to `~/Documents/FootballGameSaves`.
 
 ## Requirements
