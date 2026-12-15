@@ -212,7 +212,8 @@ class ValidationTests(unittest.TestCase):
             e.place_bid("m1", 11_000_000)
 
     def test_full_squad_manager_cannot_bid_and_is_not_first_bidder(self):
-        e = make_engine(squad_size=1)
+        e = make_engine(squad_size=1, min_goalkeepers=0, min_defenders=0,
+                        min_midfielders=0, min_forwards=0)
         e.manager("m1").squad.append(first_player(e, "Player Two"))
         with self.assertRaises(AuctionError):
             e.start_next_lot(player=first_player(e), first_bidder_id="m1")

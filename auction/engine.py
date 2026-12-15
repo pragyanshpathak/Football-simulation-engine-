@@ -36,6 +36,7 @@ from auction.models import (
     PoolPlayer,
 )
 from auction.pool import PlayerPool
+from auction.squad import can_add_player
 
 
 class AuctionError(ValueError):
@@ -76,6 +77,7 @@ class AuctionEngine:
                 colour=spec.get("colour", "white"),
                 kind=spec.get("kind", "human"),
                 personality=spec.get("personality"),
+                difficulty=float(spec.get("difficulty", 1.0)),
                 budget_eur=settings.budget_per_manager_eur,
             )
             for i, spec in enumerate(manager_specs)
@@ -101,13 +103,19 @@ class AuctionEngine:
 
     # -- lot lifecycle ------------------------------------------------------
 
-    def _eligible_manager_ids(self) -> list[str]:
-        """Managers who could still buy: squad space and enough budget."""
-        return [
-            m.manager_id for m in self.managers
-            if not m.squad_full(self.settings.squad_size)
-            and m.budget_eur >= self.settings.min_first_bid_eur
-        ]
+    def _eligible_manager_ids(self, player: PoolPlayer | None = None) -> list[str]:
+        """Managers who could still buy this player (or any player): squad
+        space, budget for a minimum bid, and positional quota room."""
+        ids = []
+        for m in self.managers:
+            if m.budget_eur < self.settings.min_first_bid_eur:
+                continue
+            if player is not None:
+                if can_add_player(m, player, self.settings):
+                    ids.append(m.manager_id)
+            elif not m.squad_full(self.settings.squad_size):
+                ids.append(m.manager_id)
+        return ids
 
     def start_next_lot(self, player: PoolPlayer | None = None,
                        first_bidder_id: str | None = None) -> Lot:
@@ -115,10 +123,25 @@ class AuctionEngine:
         if self.current_lot is not None and self.current_lot.status in ("awaiting_first_bid", "active"):
             raise AuctionError("Previous lot is still open")
         if player is None:
-            player = self.pool.nominate_next(self.rng)
-        eligible = self._eligible_manager_ids()
-        if not eligible:
-            raise AuctionError("No manager can buy any more players")
+            # Skip players nobody can currently buy (positional quota full
+            # everywhere, budget too low, squads full). Those only tighten
+            # during an auction, so such a player can never be bought in
+            # this auction: mark unsold and nominate the next one.
+            while True:
+                try:
+                    player = self.pool.nominate_next(self.rng)
+                except ValueError:
+                    raise AuctionError("Player pool exhausted") from None
+                eligible = self._eligible_manager_ids(player)
+                if eligible:
+                    break
+                player.status = STATUS_UNSOLD
+                self._record("unsold", player.player_id,
+                             detail="No eligible manager for this player")
+        else:
+            eligible = self._eligible_manager_ids(player)
+            if not eligible:
+                raise AuctionError("No manager can buy this player")
         if first_bidder_id is None:
             first_bidder_id = self.rng.choice(eligible)
         elif first_bidder_id not in eligible:
@@ -172,6 +195,8 @@ class AuctionEngine:
         amount = self._check_amount(amount_eur, self.settings.min_first_bid_eur)
         if amount > mgr.budget_eur:
             raise AuctionError("Bid exceeds remaining budget")
+        if not can_add_player(mgr, lot.player, self.settings):
+            raise AuctionError("Positional quota or squad space does not allow this player")
         return self._accept_bid(lot, manager_id, amount, is_opening=True)
 
     def pass_first_bid(self, manager_id: str) -> None:
@@ -186,7 +211,7 @@ class AuctionEngine:
         lot.first_bid_candidates = [c for c in lot.first_bid_candidates if c != lot.current_turn_id]
         nxt_id = next(
             (cid for cid in lot.first_bid_candidates
-             if not self._by_id[cid].squad_full(self.settings.squad_size)
+             if can_add_player(self._by_id[cid], lot.player, self.settings)
              and self._by_id[cid].budget_eur >= self.settings.min_first_bid_eur),
             None,
         )
@@ -228,6 +253,8 @@ class AuctionEngine:
         amount = self._check_amount(amount_eur, minimum)
         if amount > mgr.budget_eur:
             raise AuctionError("Bid exceeds remaining budget")
+        if not can_add_player(mgr, lot.player, self.settings):
+            raise AuctionError("Positional quota or squad space does not allow this player")
         return self._accept_bid(lot, manager_id, amount)
 
     def pass_turn(self, manager_id: str) -> None:

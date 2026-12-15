@@ -54,6 +54,13 @@ class AuctionSettings:
     recent_club_window: int = 5
     recent_club_penalty: float = 0.6    # per recent nomination of same club
     recent_position_penalty: float = 0.85  # per recent nomination of same position
+    # Minimum squad composition (Phase 3). Sum must not exceed squad_size;
+    # any leftover slots are free-choice because per-group caps are
+    # min + (squad_size - sum(minimums)).
+    min_goalkeepers: int = 2
+    min_defenders: int = 6
+    min_midfielders: int = 6
+    min_forwards: int = 4
 
     def __post_init__(self) -> None:
         if self.format not in (FORMAT_TURN, FORMAT_FREE):
@@ -66,6 +73,21 @@ class AuctionSettings:
             raise ValueError("minimum bids must be positive")
         if self.closing_wait_seconds <= 0:
             raise ValueError("closing_wait_seconds must be positive")
+        minimums = (self.min_goalkeepers, self.min_defenders,
+                    self.min_midfielders, self.min_forwards)
+        if any(m < 0 for m in minimums):
+            raise ValueError("Positional minimums cannot be negative")
+        if sum(minimums) > self.squad_size:
+            raise ValueError("Positional minimums sum exceeds squad_size")
+
+    @property
+    def positional_minimums(self) -> dict:
+        return {
+            "GK": self.min_goalkeepers,
+            "DEF": self.min_defenders,
+            "MID": self.min_midfielders,
+            "FWD": self.min_forwards,
+        }
 
 
 @dataclass
@@ -116,7 +138,8 @@ class Manager:
     club_name: str
     colour: str = "white"
     kind: str = "human"                # "human" | "ai"
-    personality: str | None = None     # Phase 4
+    personality: str | None = None     # Phase 4 (auction.ai personality id)
+    difficulty: float = 1.0            # Phase 4 AI difficulty multiplier
     budget_eur: int = 0
     total_spent_eur: int = 0
     squad: list = field(default_factory=list)  # list[PoolPlayer]
