@@ -36,7 +36,7 @@ from auction.models import (
     PoolPlayer,
 )
 from auction.pool import PlayerPool
-from auction.squad import can_add_player
+from auction.squad import can_add_player, group_cap, positional_counts
 
 
 class AuctionError(ValueError):
@@ -174,6 +174,17 @@ class AuctionEngine:
         if manager_id in lot.withdrawn_ids:
             raise AuctionError(f"{manager_id} has withdrawn from this lot")
         if manager_id not in lot.alive_ids:
+            # Explain *why* this manager was never in the lot (the common
+            # case: positional quota for this player's group is full).
+            player = lot.player
+            if mgr.squad_full(self.settings.squad_size):
+                raise AuctionError(f"{mgr.name}'s squad is full ({len(mgr.squad)}/{self.settings.squad_size})")
+            if not can_add_player(mgr, player, self.settings):
+                count = positional_counts(mgr.squad).get(player.group, 0)
+                cap = group_cap(player.group, self.settings)
+                raise AuctionError(
+                    f"{mgr.name} cannot bid on {player.name}: {player.group} quota is full "
+                    f"({count}/{cap}) — the remaining squad spot must be filled by another position")
             raise AuctionError(f"{manager_id} is not active in this lot")
         return mgr
 

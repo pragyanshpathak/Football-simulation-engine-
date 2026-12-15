@@ -625,9 +625,31 @@ function render(state) {
   renderTournament(state);
   const withdrawn = !!(lot && (lot.withdrawn_ids || []).includes(state.your_manager_id));
   const lotClosed = !lot || lot.status === "sold" || lot.status === "unsold";
-  ["bid-btn", "pass-btn", "withdraw-btn"].forEach(id => {
+  const lotOpen = !!(lot && (lot.status === "active" || lot.status === "awaiting_first_bid"));
+  const notAlive = lotOpen && !(lot.alive_ids || []).includes(state.your_manager_id);
+  const leading = !!(lot && lot.leader_id === state.your_manager_id);
+  // Explain why this manager cannot bid on this player (quota full etc.).
+  const errEl = document.getElementById("room-error");
+  if (notAlive && !withdrawn && you) {
+    const mins = (state.settings || {}).positional_minimums || {};
+    const counts = (you.stats || {}).positional_counts || {};
+    const squadSize = (state.settings || {}).squad_size || 18;
+    const surplus = squadSize - Object.values(mins).reduce((a, b) => a + b, 0);
+    if (you.squad.length >= squadSize) {
+      errEl.textContent = "Your squad is full — you can't bid on this player.";
+    } else {
+      const cap = (mins[lot.player.group] || 0) + Math.max(0, surplus);
+      const count = counts[lot.player.group] || 0;
+      errEl.textContent = `You can't bid on ${lot.player.name}: your ${lot.player.group} quota is full (${count}/${cap}). Your remaining squad spot must be a different position.`;
+    }
+  } else if (errEl.textContent.startsWith("You can't bid") || errEl.textContent.startsWith("Your squad is full")) {
+    errEl.textContent = "";
+  }
+  const bidBtn = document.getElementById("bid-btn");
+  if (bidBtn) bidBtn.disabled = withdrawn || lotClosed || notAlive || leading;
+  ["pass-btn", "withdraw-btn"].forEach(id => {
     const b = document.getElementById(id);
-    if (b) b.disabled = withdrawn || lotClosed;
+    if (b) b.disabled = withdrawn || lotClosed || notAlive;
   });
   const startBtn = document.getElementById("start-btn");
   if (startBtn) startBtn.disabled = !!(lot && (lot.status === "awaiting_first_bid" || lot.status === "active"));

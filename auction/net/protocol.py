@@ -104,6 +104,7 @@ def snapshot(engine, room_code: str, version: int) -> dict:
             "squad_size": engine.settings.squad_size,
             "closing_wait_seconds": engine.settings.closing_wait_seconds,
             "min_nomination_rating": engine.settings.min_nomination_rating,
+            "positional_minimums": engine.settings.positional_minimums,
         },
         "managers": managers_data,
         "trades": trades_data,

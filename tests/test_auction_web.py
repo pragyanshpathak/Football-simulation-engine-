@@ -71,6 +71,7 @@ class BrowserAuctionWebTests(unittest.TestCase):
         self.assertIn("squad-pitch", html)
         self.assertIn("squad-formation-select", html)
         self.assertIn("PITCH_POSITIONS", html)
+        self.assertIn("quota is full", html)
         self.assertIn("trade-send-btn", html)
         self.assertIn("tournament-create-btn", html)
         self.assertIn("stats-body", html)

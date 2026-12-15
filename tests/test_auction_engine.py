@@ -240,6 +240,18 @@ class ValidationTests(unittest.TestCase):
         with self.assertRaises(AuctionError):
             e.place_bid("m1", 11_000_000)
 
+    def test_quota_full_bid_rejected_with_explanation(self):
+        e = make_engine(fmt=FORMAT_FREE, squad_size=4, min_goalkeepers=1,
+                        min_defenders=1, min_midfielders=1, min_forwards=1)
+        e.manager("m1").squad.append(first_player(e, "Player Two"))  # CM fills MID quota (1/1)
+        target = first_player(e, "Player Four")  # CAM, also MID
+        e.start_next_lot(player=target, first_bidder_id="m2")
+        e.place_first_bid("m2", 5_000_000)
+        with self.assertRaises(AuctionError) as ctx:
+            e.place_bid("m1", 6_000_000)
+        self.assertIn("quota is full", str(ctx.exception))
+        self.assertIn("MID", str(ctx.exception))
+
     def test_full_squad_manager_cannot_bid_and_is_not_first_bidder(self):
         e = make_engine(squad_size=1, min_goalkeepers=0, min_defenders=0,
                         min_midfielders=0, min_forwards=0)
