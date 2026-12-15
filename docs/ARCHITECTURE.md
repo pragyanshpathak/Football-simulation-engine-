@@ -20,7 +20,7 @@ functional gain.
 | Auction core | `auction/` | Pure logic, no UI/I/O: `pool` (weighted nomination), `engine` (turn/free lots, custom first bid), `ai` (5 personalities), `finance`/`squad`/`stats`, `trading`, `tournament`, `savegame` (v3 JSON). |
 | Online | `auction/net/` | Authoritative TCP/JSON server (`server.py`), snapshots (`protocol.py`), client (`client.py`). Rooms (codes), matchmaking, AI takeover + token reconnect, autosave per closed lot. |
 | Browser | `auction/web/` | Stdlib HTTP bridge + single-page frontend. Each browser session is bridged 1:1 to an internal `AuctionClient`, so web/desktop-online share one engine and ruleset. |
-| Legacy | `legacy/host.py`, `legacy/join.py` | Original Player Career LAN scripts. **Unmaintained**: handshake helpers live in `football.py` (`host_game`/`join_game`/`discover_hosts`), UDP broadcast was never wired up, transport is pickle — trusted LAN only. Prefer auction online mode. |
+| Legacy | `legacy/host.py`, `legacy/join.py` | Original Player Career LAN scripts. **Unmaintained**: handshake helpers live in `football.py` (`host_game`/`join_game`/`discover_hosts`); transport is length-framed JSON packets (no pickle) and the host broadcasts UDP discovery while waiting — still unauthenticated, trusted LAN only. Prefer auction online mode. |
 
 ## Entry points
 

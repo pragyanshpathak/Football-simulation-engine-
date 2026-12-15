@@ -4,7 +4,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from football import Player, join_game, delay_print, simulate_season, show_rivalry, discover_hosts, auto_save_log
-import pickle
+from football import _recv_packet, _send_packet
 
 def run_join_mode():
     hosts = discover_hosts()
@@ -25,15 +25,14 @@ def run_join_mode():
 
     while player2.age < 40 and player1.age < 40:
         print("[CLIENT] Waiting for Player 1's data...")
-        data = client.recv(4096)
-        player1.__dict__.update(pickle.loads(data))
+        player1.__dict__.update(_recv_packet(client))
         print("[CLIENT] Received Player 1 data.")
 
         print("[CLIENT] Simulating Player 2's season...")
         simulate_season(player2)
 
         print("[CLIENT] Sending Player 2 data to host...")
-        client.sendall(pickle.dumps(player2.to_dict()))
+        _send_packet(client, player2.to_dict())
 
         show_rivalry(player1, player2)
 

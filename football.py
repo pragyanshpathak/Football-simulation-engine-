@@ -1,5 +1,4 @@
 import threading
-import pickle
 import random
 import socket
 import time
@@ -16,6 +15,11 @@ def _configure_console_encoding():
                 stream.reconfigure(encoding="utf-8", errors="replace")
         except Exception:
             pass
+
+
+# Configure at import time too: emoji prints throughout this module crash
+# on cp1252 consoles/redirection if only main() sets the encoding.
+_configure_console_encoding()
 
 from manager_mode_career_3 import main as manager_mode_main
 
@@ -858,25 +862,66 @@ def auto_save_log(player, career_log):
 
 
 
+def _send_packet(conn, obj):
+    """Send one length-prefixed JSON packet (no pickle on the wire)."""
+    data = json.dumps(obj).encode("utf-8")
+    conn.sendall(len(data).to_bytes(4, "big") + data)
+
+
+def _recv_exactly(conn, n):
+    chunks = []
+    remaining = n
+    while remaining:
+        chunk = conn.recv(remaining)
+        if not chunk:
+            raise ConnectionError("Peer closed the connection")
+        chunks.append(chunk)
+        remaining -= len(chunk)
+    return b"".join(chunks)
+
+
+def _recv_packet(conn):
+    length = int.from_bytes(_recv_exactly(conn, 4), "big")
+    return json.loads(_recv_exactly(conn, length).decode("utf-8"))
+
+
+def _broadcast_host_availability(stop_event):
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+    try:
+        while not stop_event.is_set():
+            try:
+                sock.sendto(b"FOOTBALL_HOST_AVAILABLE", ("255.255.255.255", 54545))
+            except OSError:
+                pass
+            stop_event.wait(2)
+    finally:
+        sock.close()
+
+
 def host_game(player1):
     HOST = '0.0.0.0'
     PORT = 9999
     server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     server.bind((HOST, PORT))
     server.listen(1)
     print("🌐 Waiting for Player 2 to connect...")
 
-    conn, addr = server.accept()
-   
+    stop_broadcast = threading.Event()
+    threading.Thread(target=_broadcast_host_availability, args=(stop_broadcast,),
+                     daemon=True).start()
+    try:
+        conn, addr = server.accept()
+    finally:
+        stop_broadcast.set()
+        server.close()
 
     print(f"✅ Player 2 connected from {addr}")
 
-    # Send Player 1
-    conn.sendall(pickle.dumps(player1.to_dict()))
-
-    # Receive Player 2
-    data = conn.recv(4096)
-    player2 = Player.from_dict(pickle.loads(data))
+    # Send Player 1, then receive Player 2 (JSON packets, framed).
+    _send_packet(conn, player1.to_dict())
+    player2 = Player.from_dict(_recv_packet(conn))
 
     return conn, player2
 
@@ -890,13 +935,12 @@ def join_game(ip=None):
     print("✅ Connected to host.")
 
     # Receive Player 1
-    data = client.recv(4096)
-    player1 = Player.from_dict(pickle.loads(data))
+    player1 = Player.from_dict(_recv_packet(client))
 
     # Create and send Player 2
     name = input("Enter your name for Player 2: ")
     player2 = Player(name)
-    client.sendall(pickle.dumps(player2.to_dict()))
+    _send_packet(client, player2.to_dict())
 
     return client, player1, player2
 

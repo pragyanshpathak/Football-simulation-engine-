@@ -106,10 +106,11 @@ python legacy/host.py   # host machine
 python legacy/join.py   # joining machine (same local network)
 ```
 
-> Note: these legacy standalone scripts predate the auction online mode;
-> their UDP host discovery is not wired up (the host never broadcasts),
-> and they transport state with pickle — only use them on a trusted LAN.
-> Prefer the auction online mode above for multiplayer.
+> Note: these legacy standalone scripts predate the auction online mode.
+> They now transport state as length-framed JSON packets (no pickle) and
+> the host broadcasts UDP discovery while waiting for a connection, but
+> the protocol has no authentication — trusted LAN only. Prefer the
+> auction online mode above for multiplayer.
 
 ## Project Structure
 

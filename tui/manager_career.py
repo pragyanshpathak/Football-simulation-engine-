@@ -1440,11 +1440,13 @@ class ManagerDashboardScreen(Screen):
 
     def _refresh_squad(self) -> None:
         squad = self.squad
-        # (Re)pick a starting XI whenever no player has a valid starting
-        # slot (e.g. after a match cleared is_starting, or an injury cleared
-        # formation_position). Key existence alone isn't enough: is_starting
-        # may exist but be False, which left the pitch empty.
-        if not any(p.get("is_starting") and p.get("formation_position") for p in squad):
+        # (Re)pick a starting XI whenever the set of filled slots does not
+        # exactly match the formation (e.g. injuries cleared individual
+        # starters, leaving holes at GK/CB even though others remained).
+        _expected_slots = formation_slots(self.formation)[:11]
+        _filled_slots = [p.get("formation_position") for p in squad
+                         if p.get("is_starting") and p.get("formation_position")]
+        if len(squad) >= len(_expected_slots) and sorted(_filled_slots) != sorted(_expected_slots):
             mm.initialize_formation(squad, self.formation, user_control=False)
         table = self.query_one("#sq-table", DataTable)
         table.clear(columns=True)
@@ -1753,7 +1755,8 @@ class ManagerDashboardScreen(Screen):
 
         def _after_choice(idx: int | None) -> None:
             if idx is not None:
-                line = mm.apply_career_event_choice(event, idx - 1, self.state)
+                line = mm.apply_career_event_choice(event, idx - 1, self.state,
+                                                    budget_holder=self.career_data)
                 self.query_one("#cal-feed", RichLog).write(f"[yellow]➜ {line}[/]")
                 self._refresh_squad()
                 self._refresh_header()
@@ -1978,7 +1981,8 @@ class ManagerDashboardScreen(Screen):
         elif bid == "btn-swap-xi":
             out_name = self.query_one("#sq-out-select", Select).value
             in_name = self.query_one("#sq-in-select", Select).value
-            if out_name is Select.BLANK or in_name is Select.BLANK:
+            if out_name is Select.BLANK or out_name is Select.NULL or not out_name \
+                    or in_name is Select.BLANK or in_name is Select.NULL or not in_name:
                 self.notify("Select both a Starting XI player and a Bench player.", severity="warning")
                 return
             p_out = next((p for p in self.squad if p["name"] == out_name), None)
@@ -2157,6 +2161,7 @@ class ManagerDashboardScreen(Screen):
                     sell_on_pct=sell_on_pct,
                     release_clause_m=release_clause_m,
                     payment_structure=payment_structure,
+                    pre_accepted=True,  # the modal already rolled acceptance + personal terms
                 )
                 self.budget = new_budget
                 self.notify(msg, severity="information" if ok else "error")
@@ -2173,7 +2178,7 @@ class ManagerDashboardScreen(Screen):
             self.app.push_screen(TransferNegotiationModal(target, self.budget), _after_buy)
         elif bid == "btn-sell-player":
             pname = self.query_one("#tr-sell-select", Select).value
-            if pname is Select.BLANK:
+            if pname is Select.BLANK or pname is Select.NULL or not pname:
                 self.notify("Select a player to sell.", severity="warning")
                 return
             ok, new_budget, msg = helpers.sell_squad_player(
@@ -2328,17 +2333,22 @@ class ManagerDashboardScreen(Screen):
             if idx < 0 or idx >= len(comps):
                 self.notify("Select a component row first.", severity="warning")
                 return
-            comps[idx].level += 1
-            # Keep the stadium's canonical feature level in sync so the
-            # visual (and feature upgrades) reflect component upgrades.
-            _field_by_component = {
-                "Stand": "level", "Roof": "roof",
-                "Lighting": "lighting", "Scoreboard": "screens",
+            # Route through the charged feature upgrade (budget + caps),
+            # then sync the component object's level from the stadium.
+            _feature_by_component = {
+                "Stand": ("capacity", 1.15, 10),
+                "Roof": ("roof", 1.0, 5),
+                "Lighting": ("lighting", 1.0, 4),
+                "Scoreboard": ("screens", 1.0, 4),
             }
-            _field = _field_by_component.get(type(comps[idx]).__name__)
-            if _field:
-                st.get_or_create_stadium(self.managed_team)[_field] = min(5, comps[idx].level)
-            self.notify(f"{comps[idx].name} upgraded to level {comps[idx].level}!", severity="information")
+            _mapped = _feature_by_component.get(type(comps[idx]).__name__)
+            if _mapped is None:
+                self.notify("This component cannot be upgraded.", severity="warning")
+                return
+            _feature, _mult, _base_cost = _mapped
+            self._upgrade_stadium(_feature, _mult, _base_cost)
+            _stadium = st.get_or_create_stadium(self.managed_team)
+            comps[idx].level = int(_stadium.get("level" if _feature == "capacity" else _feature, comps[idx].level))
             self._refresh_stadium()
 
     def action_advance_day(self) -> None:

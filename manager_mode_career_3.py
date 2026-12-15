@@ -2126,6 +2126,16 @@ def get_default_save_dir():
     """Return the path to the user's Documents/FootballGameSaves folder."""
     return os.path.join(os.path.expanduser("~"), "Documents", "FootballGameSaves")
 
+def _verify_save_integrity(save_data) -> bool:
+    """True when the save has no hash (very old saves) or the hash matches."""
+    stored = save_data.get("integrity_hash")
+    if not stored:
+        return True
+    body = {k: v for k, v in save_data.items() if k != "integrity_hash"}
+    expected = hashlib.sha256(json.dumps(body, sort_keys=True).encode("utf-8")).hexdigest()
+    return expected == stored
+
+
 def save_game(save_data, save_name=None, auto_save=False, confirm_overwrite=True, user_note=None):
     """Save the current game state with metadata, backup, and integrity hash."""
     try:
@@ -2156,6 +2166,7 @@ def save_game(save_data, save_name=None, auto_save=False, confirm_overwrite=True
         save_data['youth_academies'] = youth_academies
         save_data['team_scouts'] = team_scouts
         save_data['free_agents'] = free_agents
+        save_data['youth_players'] = youth_players
         timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         save_data['metadata'] = {
             'timestamp': timestamp,
@@ -2220,6 +2231,9 @@ def load_game():
                     save_path = os.path.join(save_dir, save_files[idx])
                     with open(save_path, 'r') as f:
                         save_data = json.load(f)
+                    if not _verify_save_integrity(save_data):
+                        print(f"{Colors.RED}❌ Save failed integrity check (tampered or corrupt) — not loaded.{Colors.RESET}")
+                        continue
                     if 'real_squads' in save_data:
                         real_squads.clear()
                         real_squads.update(save_data['real_squads'])
@@ -2232,9 +2246,12 @@ def load_game():
                     free_agents.clear()
                     free_agents.extend(save_data.get('free_agents', []))
                     youth_players.clear()
-                    for academy_key, academy_data in youth_academies.items():
-                        if isinstance(academy_data, dict):
-                            youth_players[academy_key] = academy_data.setdefault('players', [])
+                    if isinstance(save_data.get('youth_players'), dict):
+                        youth_players.update(save_data['youth_players'])
+                    else:
+                        for academy_key, academy_data in youth_academies.items():
+                            if isinstance(academy_data, dict):
+                                youth_players[academy_key] = academy_data.setdefault('players', [])
                     print(f"\n{Colors.GREEN}✅ Loaded {save_files[idx]} successfully!{Colors.RESET}")
                     return save_data
                 else:
@@ -2735,8 +2752,14 @@ def roll_career_event(state, chance=0.35):
     }
 
 
-def apply_career_event_choice(event, choice_index, state=None):
-    """Apply the chosen option of a career event. Returns a one-line outcome string."""
+def apply_career_event_choice(event, choice_index, state=None, budget_holder=None):
+    """Apply the chosen option of a career event. Returns a one-line outcome string.
+
+    ``budget_holder`` (a dict with a "budget" in $M, e.g. career_data) is
+    where cash costs are actually deducted; without it, costs fall back
+    to ``state["budget"]`` if present (career_state itself has no budget,
+    which previously meant event costs were never charged).
+    """
     options = event.get("options") or []
     if not options:
         return ""
@@ -2753,8 +2776,9 @@ def apply_career_event_choice(event, choice_index, state=None):
         player["is_starting"] = False
         player["formation_position"] = None
     cost = effect.get("cost", 0)
-    if state is not None and cost and "budget" in state:
-        state["budget"] = round(float(state["budget"]) - cost / 1_000_000, 2)
+    holder = budget_holder if budget_holder is not None else state
+    if holder is not None and cost and "budget" in holder:
+        holder["budget"] = round(float(holder["budget"]) - cost / 1_000_000, 2)
     sign = "+" if morale >= 0 else ""
     parts = [f"{player_name} morale {sign}{morale}"]
     if cost:
@@ -3131,10 +3155,31 @@ def _career_advance_ucl(state):
     state["ucl_round"] = next_round
 
 
+def _prompt_managed_fixtures(state, fixtures):
+    """Ask play/quick/defer for each managed fixture. False if deferred."""
+    for fixture in fixtures:
+        print(f"\n{Colors.BOLD}{Colors.CYAN}{fixture['competition']} | Matchday {fixture.get('round','')}{Colors.RESET}")
+        print(f"{fixture['home']} vs {fixture['away']}  |  {fixture['date']}")
+        print("[1] Play match   [2] Quick simulate   [3] Decide later")
+        action = input("Choose: ").strip()
+        if action == "1":
+            _career_sim_fixture(state, fixture, detailed=True)
+        elif action == "2":
+            _career_sim_fixture(state, fixture)
+        else:
+            return False
+    return True
+
+
 def _career_process_date(state, play_managed=True):
     today = state["current_date"]
-    for line in process_injury_recovery(state):
-        print(f"{Colors.MAGENTA}📰 {line}{Colors.RESET}")
+    # Tick injury recovery at most once per date (re-entering after a
+    # deferral previously ticked injuries down multiple times per day).
+    ticked = state.setdefault("_injury_ticked_days", [])
+    if today not in ticked:
+        ticked.append(today)
+        for line in process_injury_recovery(state):
+            print(f"{Colors.MAGENTA}📰 {line}{Colors.RESET}")
     todays = [f for f in state["fixtures"] if f["date"] == today and f["status"] == "scheduled"]
     managed = [f for f in todays if state["managed_team"] in (f["home"], f["away"])]
     for fixture in todays:
@@ -3142,17 +3187,8 @@ def _career_process_date(state, play_managed=True):
             continue
         _career_sim_fixture(state, fixture)
     if managed and play_managed:
-        for fixture in managed:
-            print(f"\n{Colors.BOLD}{Colors.CYAN}{fixture['competition']} | Matchday {fixture.get('round','')}{Colors.RESET}")
-            print(f"{fixture['home']} vs {fixture['away']}  |  {today}")
-            print("[1] Play match   [2] Quick simulate   [3] Decide later")
-            action = input("Choose: ").strip()
-            if action == "1":
-                _career_sim_fixture(state, fixture, detailed=True)
-            elif action == "2":
-                _career_sim_fixture(state, fixture)
-            else:
-                return False
+        if not _prompt_managed_fixtures(state, managed):
+            return False
     state["processed_days"].append(today)
     return True
 
@@ -3201,13 +3237,33 @@ def _career_next_fixture(state):
     return min(upcoming, key=lambda f: f["date"]) if upcoming else None
 
 
-def _career_advance(state, days):
+def _career_advance(state, days, budget_holder=None):
     from datetime import date, timedelta
     advanced = 0
-    for _ in range(days):
+    remaining = days
+    while remaining > 0:
+        # Overdue managed fixtures (deferred on a previous advance) are
+        # handled BEFORE the calendar moves on, so they can never be
+        # stranded in the past.
+        overdue = [f for f in state["fixtures"]
+                   if f["status"] == "scheduled"
+                   and state["managed_team"] in (f["home"], f["away"])
+                   and f["date"] <= state["current_date"]]
+        if overdue:
+            for fixture in sorted(
+                    (f for f in state["fixtures"]
+                     if f["status"] == "scheduled" and f["date"] <= state["current_date"]
+                     and state["managed_team"] not in (f["home"], f["away"])),
+                    key=lambda f: f["date"]):
+                _career_sim_fixture(state, fixture)
+            if not _prompt_managed_fixtures(state, overdue):
+                print("Calendar paused on your matchday. Play or simulate the fixture before advancing.")
+                break
+            continue
         current = date.fromisoformat(state["current_date"])
         state["current_date"] = (current + timedelta(days=1)).isoformat()
         advanced += 1
+        remaining -= 1
         # Between-match club life: events needing a decision.
         event = roll_career_event(state)
         if event:
@@ -3220,7 +3276,8 @@ def _career_advance(state, days):
                 pick = int(raw)
             except ValueError:
                 pick = 1
-            print(f"{Colors.BRIGHT_GREEN}➜ {apply_career_event_choice(event, pick - 1, state)}{Colors.RESET}")
+            outcome = apply_career_event_choice(event, pick - 1, state, budget_holder=budget_holder)
+            print(f"{Colors.BRIGHT_GREEN}➜ {outcome}{Colors.RESET}")
         injury = roll_random_injury(state)
         if injury:
             print(f"{Colors.MAGENTA}📰 {injury}{Colors.RESET}")
@@ -3229,6 +3286,23 @@ def _career_advance(state, days):
             print("Calendar paused on your matchday. Play or simulate the fixture before advancing.")
             break
     print(f"Date: {state['current_date']} ({advanced} day(s) advanced).")
+
+
+def seasonal_budget(old_budget_m, final_position, league_size, wage_bill_m=0.0):
+    """Roll a career budget into next season: prize money by finishing
+    position minus the squad wage bill for the year (all $M)."""
+    league_size = max(1, int(league_size or 1))
+    final_position = max(1, min(league_size, int(final_position or league_size)))
+    prize_m = round((1 - (final_position - 1) / league_size) * 30.0, 2)
+    return round(max(5.0, float(old_budget_m or 0) + prize_m - float(wage_bill_m or 0)), 2)
+
+
+def squad_wage_bill_m(squad) -> float:
+    total = 0.0
+    for player in squad or []:
+        wage = player.get("weekly_wage") or estimate_weekly_wage(player)
+        total += float(wage) * 52 / 1_000_000
+    return round(total, 2)
 
 
 def _archive_finished_season(old_state, new_state):
@@ -3396,13 +3470,17 @@ def manager_mode(load_save=False):
             if not _career_process_date(career_state, play_managed=True):
                 print("No managed fixture today, or match deferred.")
         elif choice == "3":
-            _career_advance(career_state, 1)
+            _holder = {"budget": budget}
+            _career_advance(career_state, 1, budget_holder=_holder)
+            budget = _holder["budget"]
         elif choice == "4":
             upcoming = _career_next_fixture(career_state)
             if upcoming:
                 from datetime import date
                 gap = (date.fromisoformat(upcoming["date"]) - date.fromisoformat(career_state["current_date"])).days
-                _career_advance(career_state, max(0, gap))
+                _holder = {"budget": budget}
+                _career_advance(career_state, max(0, gap), budget_holder=_holder)
+                budget = _holder["budget"]
             else:
                 print("All scheduled fixtures have been completed.")
         elif choice == "5":
@@ -3446,7 +3524,13 @@ def manager_mode(load_save=False):
         elif choice == "16":
             confirm = input("Simulate the rest of the season and start the next one? (y/n): ").strip().lower()
             if confirm == "y":
+                _old_ordered = sorted(career_state["table"].items(),
+                                       key=lambda kv: (-kv[1]["Pts"], -(kv[1]["GF"] - kv[1]["GA"]), -kv[1]["GF"]))
+                _final_pos = next((i for i, (c, _s) in enumerate(_old_ordered, 1)
+                                   if c == managed_team), len(_old_ordered) or 1)
                 career_state = _career_simulate_full_season(career_state, managed_team, league)
+                budget = seasonal_budget(budget, _final_pos, len(_old_ordered),
+                                         squad_wage_bill_m(real_squads.get(league, {}).get(managed_team, [])))
         elif choice == "17":
             payload = {
                 "managed_team": managed_team, "budget": budget, "league": league,
@@ -3463,7 +3547,13 @@ def manager_mode(load_save=False):
         # Season completion: once the calendar has passed the final scheduled fixture
         # and no managed or AI fixtures remain, start the next season automatically.
         if all(f["status"] == "played" for f in career_state["fixtures"]):
+            _old_ordered = sorted(career_state["table"].items(),
+                                   key=lambda kv: (-kv[1]["Pts"], -(kv[1]["GF"] - kv[1]["GA"]), -kv[1]["GF"]))
+            _final_pos = next((i for i, (c, _s) in enumerate(_old_ordered, 1)
+                               if c == managed_team), len(_old_ordered) or 1)
             career_state = _career_season_rollover(career_state, managed_team, league)
+            budget = seasonal_budget(budget, _final_pos, len(_old_ordered),
+                                     squad_wage_bill_m(real_squads.get(league, {}).get(managed_team, [])))
 
 def view_other_teams():
     print(f"\n{Colors.BOLD}{Colors.CYAN}📋 View Team Squads{Colors.RESET}")

@@ -199,6 +199,32 @@ class TextualPilotTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(moved.get("is_starting"))
             self.assertEqual(moved.get("formation_position"), "LW")
 
+    async def test_stadium_component_upgrade_charges_and_syncs(self):
+        from stadium import stadiums as stadium_module
+
+        app = FootballApp()
+        async with app.run_test(size=(140, 50)) as pilot:
+            await pilot.pause()
+            await pilot.click("#menu-manager")
+            await pilot.pause()
+            await pilot.click("#mm-start-btn")
+            await pilot.pause()
+            self.assertIsInstance(app.screen, ManagerDashboardScreen)
+            dash = app.screen
+            stadium = stadium_module.get_or_create_stadium(dash.managed_team)
+            level_before = int(stadium["level"])
+            capacity_before = int(stadium["capacity"])
+            budget_before = dash.budget
+            dash.query_one("#md-tabs").active = "tab-stadium"
+            await pilot.pause()
+            table = dash.query_one("#st-comp-table", DataTable)
+            # Cursor defaults to row 0 (Stand component).
+            dash.query_one("#st-up-comp", Button).press()
+            await pilot.pause()
+            self.assertEqual(int(stadium["level"]), level_before + 1)
+            self.assertGreater(int(stadium["capacity"]), capacity_before)
+            self.assertLess(dash.budget, budget_before)
+
     async def test_player_career_flow(self):
         app = FootballApp()
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -265,7 +291,7 @@ class TextualPilotTests(unittest.IsolatedAsyncioTestCase):
 
             app.screen.query_one("#md-tabs").active = "tab-stadium"
             await pilot.pause()
-            await pilot.click("#st-up-pitch")
+            app.screen.query_one("#st-up-pitch", Button).press()
             await pilot.pause()
             # Dismiss command palette if the upgrade-pitch click opened it
             if isinstance(app.screen, CommandPalette):
@@ -276,7 +302,7 @@ class TextualPilotTests(unittest.IsolatedAsyncioTestCase):
             app.screen.query_one("#md-tabs").active = "tab-squad"
             await pilot.pause()
             self.assertTrue(app.screen.squad, "squad should not be empty")
-            await pilot.click("#btn-view-pitch")
+            app.screen.query_one("#btn-view-pitch", Button).press()
             await pilot.pause()
             # Dismiss command palette if the pitch-view click opened it
             if isinstance(app.screen, CommandPalette):
@@ -304,7 +330,7 @@ class TextualPilotTests(unittest.IsolatedAsyncioTestCase):
                 if isinstance(app.screen, AdvancedFiltersModal):
                     opened = True
                     break
-                await pilot.click("#btn-adv-filters")
+                app.screen.query_one("#btn-adv-filters", Button).press()
                 await pilot.pause()
             if not opened:
                 app.push_screen(AdvancedFiltersModal(dict(DEFAULT_TRANSFER_FILTERS)), _apply_adv_filters)
@@ -312,7 +338,7 @@ class TextualPilotTests(unittest.IsolatedAsyncioTestCase):
             self.assertIsInstance(app.screen, AdvancedFiltersModal)
             app.screen.query_one("#af-min-age").value = "24"
             app.screen.query_one("#af-max-age").value = "30"
-            await pilot.click("#af-apply")
+            app.screen.query_one("#af-apply", Button).press()
             await pilot.pause()
             self.assertEqual(app.screen._transfer_filters.get("min_age"), 24)
             self.assertEqual(app.screen._transfer_filters.get("max_age"), 30)
@@ -328,25 +354,27 @@ class TextualPilotTests(unittest.IsolatedAsyncioTestCase):
                 if isinstance(app.screen, AdvancedFiltersModal):
                     opened = True
                     break
-                await pilot.click("#btn-adv-filters")
+                app.screen.query_one("#btn-adv-filters", Button).press()
                 await pilot.pause()
             if not opened:
                 app.push_screen(AdvancedFiltersModal(dict(DEFAULT_TRANSFER_FILTERS)), _apply_adv_filters)
                 await pilot.pause()
-            await pilot.click("#af-reset")
+            app.screen.query_one("#af-reset", Button).press()
             await pilot.pause()
             self.assertEqual(app.screen._transfer_filters, DEFAULT_TRANSFER_FILTERS)
 
             # Sell flow: sell a squad player via the sell select + button
             sell_select = app.screen.query_one("#tr-sell-select")
             self.assertTrue(sell_select._options, "sell select should list squad players")
-            first_opt = sell_select._options[0]
-            sell_select.value = first_opt[1] if isinstance(first_opt, tuple) else first_opt
+            sell_select.value = app.screen.squad[0]["name"]
             await pilot.pause()
             squad_before = len(app.screen.squad)
             balance_before = app.screen.career_data["budget"]
-            await pilot.click("#btn-sell-player")
-            await pilot.pause()
+            app.screen.query_one("#btn-sell-player", Button).press()
+            for _ in range(30):
+                await pilot.pause()
+                if len(app.screen.squad) < squad_before:
+                    break
             self.assertEqual(len(app.screen.squad), squad_before - 1)
             self.assertGreater(app.screen.career_data["budget"], balance_before)
 

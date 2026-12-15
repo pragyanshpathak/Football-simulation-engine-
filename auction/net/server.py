@@ -64,6 +64,7 @@ class Room:
     takeover: set = field(default_factory=set)
     ai_price_seen: tuple | None = None
     closed: bool = False
+    tick_thread: threading.Thread | None = None
 
 
 class AuctionServer:
@@ -74,6 +75,7 @@ class AuctionServer:
         self.listener: socket.socket | None = None
         self.rooms: dict[str, Room] = {}
         self._all_conns: set = set()
+        self._handler_threads: set = set()
         self._rooms_lock = threading.Lock()
         self._matchmaking: list[dict] = []
         self._stopped = threading.Event()
@@ -112,6 +114,15 @@ class AuctionServer:
                 self._close_conn(conn)
         for conn in list(self._all_conns):
             self._close_conn(conn)
+        # Join worker threads so no autosave/broadcast writes land after
+        # stop() returns (callers may delete save directories immediately).
+        current = threading.current_thread()
+        for room in rooms:
+            if room.tick_thread is not None and room.tick_thread is not current:
+                room.tick_thread.join(timeout=2)
+        for thread in list(self._handler_threads):
+            if thread is not current:
+                thread.join(timeout=2)
 
     # -- connection handling ---------------------------------------------------
 
@@ -123,8 +134,10 @@ class AuctionServer:
                 return
             conn = ClientConn(sock=sock)
             self._all_conns.add(conn)
-            threading.Thread(target=self._handle_client, args=(conn,),
-                             daemon=True, name="auction-client").start()
+            thread = threading.Thread(target=self._handle_client, args=(conn,),
+                                      daemon=True, name="auction-client")
+            self._handler_threads.add(thread)
+            thread.start()
 
     @staticmethod
     def _close_conn(conn: ClientConn) -> None:
@@ -170,6 +183,7 @@ class AuctionServer:
             pass
         finally:
             self._all_conns.discard(conn)
+            self._handler_threads.discard(threading.current_thread())
             self._disconnect(conn)
 
     def _dispatch(self, conn: ClientConn, msg: dict) -> None:
@@ -269,8 +283,10 @@ class AuctionServer:
                     mgr, settings, rng=random.Random(3000 + len(room.brains)))
         with self._rooms_lock:
             self.rooms[code] = room
-        threading.Thread(target=self._tick_loop, args=(room,), daemon=True,
-                         name=f"auction-tick-{code}").start()
+        tick = threading.Thread(target=self._tick_loop, args=(room,), daemon=True,
+                                name=f"auction-tick-{code}")
+        room.tick_thread = tick
+        tick.start()
         return room
 
     @staticmethod

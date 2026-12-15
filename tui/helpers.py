@@ -313,6 +313,8 @@ def load_manager_save_file(filename: str) -> dict[str, Any]:
     save_path = os.path.join(save_dir, filename)
     with open(save_path, "r", encoding="utf-8") as f:
         save_data = json.load(f)
+    if not mm._verify_save_integrity(save_data):
+        raise ValueError("Save failed its integrity check (tampered or corrupt) — not loaded.")
     if "real_squads" in save_data:
         mm.real_squads.clear()
         mm.real_squads.update(save_data["real_squads"])
@@ -325,9 +327,12 @@ def load_manager_save_file(filename: str) -> dict[str, Any]:
     mm.free_agents.clear()
     mm.free_agents.extend(save_data.get("free_agents", []))
     mm.youth_players.clear()
-    for academy_key, academy_data in mm.youth_academies.items():
-        if isinstance(academy_data, dict):
-            mm.youth_players[academy_key] = academy_data.setdefault("players", [])
+    if isinstance(save_data.get("youth_players"), dict):
+        mm.youth_players.update(save_data["youth_players"])
+    else:
+        for academy_key, academy_data in mm.youth_academies.items():
+            if isinstance(academy_data, dict):
+                mm.youth_players[academy_key] = academy_data.setdefault("players", [])
     mm.initialize_contracts_for_all_teams()
     if not save_data.get("career_state"):
         save_data["career_state"] = mm._career_new_state(save_data["league"], save_data["managed_team"])
@@ -350,6 +355,7 @@ def save_manager_save_file(payload: dict[str, Any], save_name: str | None, user_
     data["youth_academies"] = mm.youth_academies
     data["team_scouts"] = mm.team_scouts
     data["free_agents"] = mm.free_agents
+    data["youth_players"] = mm.youth_players
     data["metadata"] = {
         "timestamp": dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "game_version": mm.GAME_VERSION,
@@ -481,11 +487,20 @@ def check_and_rollover_season(career_data: dict[str, Any]) -> list[str] | None:
     league = career_data["league"]
     updates = mm.grow_all_clubs(league, managed_team)
     ai_transfers = mm.simulate_ai_transfers(league, managed_team, quiet=True)
+    ordered_before = sorted(state["table"].items(),
+                            key=lambda kv: (-kv[1]["Pts"], -(kv[1]["GF"] - kv[1]["GA"]), -kv[1]["GF"]))
+    final_pos = next((i for i, (c, _s) in enumerate(ordered_before, 1)
+                      if c == managed_team), len(ordered_before) or 1)
+    wage_bill = mm.squad_wage_bill_m(mm.real_squads.get(league, {}).get(managed_team, []))
+    career_data["budget"] = mm.seasonal_budget(
+        career_data.get("budget", 0), final_pos, len(ordered_before), wage_bill)
     new_state = mm._archive_finished_season(
         state, mm._career_new_state(league, managed_team, state["season_year"] + 1))
     career_data["career_state"] = new_state
     return ([strip_ansi(u) for u in updates]
             + [f"AI transfer market: {len(ai_transfers)} club moves completed"]
+            + [f"New season budget: ${career_data['budget']:.2f}M "
+               f"(finished {final_pos}, incl. prize money minus wages)"]
             + [f"New season started: {new_state['season_label']}"])
 
 
@@ -533,7 +548,10 @@ def attempt_buy_player(
     sell_on_pct: float = 0.0,
     release_clause_m: float = 0.0,
     payment_structure: str = "upfront",
+    pre_accepted: bool = False,
 ) -> tuple[bool, float, str]:
+    # pre_accepted: the negotiation modal already rolled club + personal
+    # acceptance; skip re-rolling here (budget/minimum checks still run).
     base_value = target["value"]
     offer_dollars = offer_millions * 1_000_000
     agent_fee_m = round(offer_millions * max(0.0, agent_fee_pct) / 100.0, 2)
@@ -543,17 +561,18 @@ def attempt_buy_player(
     if offer_dollars < base_value * 0.7:
         return False, budget, f"Offer too low! Minimum ~${(base_value * 0.7)/1e6:.2f}M expected."
 
-    acceptance = (offer_dollars / max(1, base_value)) * 100
-    if random.random() * 100 >= acceptance:
-        counter = max(base_value * 0.9, offer_dollars * 1.1)
-        return False, budget, f"{target['team']} rejected ${offer_millions:.2f}M (asking ~${counter/1e6:.2f}M)."
+    if not pre_accepted:
+        acceptance = (offer_dollars / max(1, base_value)) * 100
+        if random.random() * 100 >= acceptance:
+            counter = max(base_value * 0.9, offer_dollars * 1.1)
+            return False, budget, f"{target['team']} rejected ${offer_millions:.2f}M (asking ~${counter/1e6:.2f}M)."
 
-    # Contract check
-    expected_wage = mm.estimate_weekly_wage(target)
-    ratio = weekly_wage / max(1, expected_wage)
-    wage_prob = 0.15 if ratio < 0.70 else (0.45 if ratio < 0.85 else (0.72 if ratio < 1.0 else min(0.98, 0.85 + (ratio - 1.0) * 0.15)))
-    if random.random() > wage_prob:
-        return False, budget, f"{target['name']} rejected personal terms (${weekly_wage:,}/wk; expected ~${expected_wage:,}/wk)."
+        # Contract check
+        expected_wage = mm.estimate_weekly_wage(target)
+        ratio = weekly_wage / max(1, expected_wage)
+        wage_prob = 0.15 if ratio < 0.70 else (0.45 if ratio < 0.85 else (0.72 if ratio < 1.0 else min(0.98, 0.85 + (ratio - 1.0) * 0.15)))
+        if random.random() > wage_prob:
+            return False, budget, f"{target['name']} rejected personal terms (${weekly_wage:,}/wk; expected ~${expected_wage:,}/wk)."
 
     incoming = {
         "name": target["name"],

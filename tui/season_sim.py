@@ -124,7 +124,11 @@ def simulate_full_season(career_data: dict[str, Any], progress: Callable[[str], 
     ai_transfers = mm.simulate_ai_transfers(league, managed, quiet=True)
     growth_lines += [f"Transfer market: {len(ai_transfers)} AI club moves completed"]
 
-    # Start the next season (archiving this season's fixtures for summaries).
+    # Roll the budget into next season (prize by position minus wages),
+    # then start the next season (archiving this season's fixtures).
+    wage_bill = mm.squad_wage_bill_m(mm.real_squads.get(league, {}).get(managed, []))
+    career_data["budget"] = mm.seasonal_budget(
+        career_data.get("budget", 0), final_pos, len(ordered), wage_bill)
     new_state = mm._archive_finished_season(
         state, mm._career_new_state(league, managed, state["season_year"] + 1))
     career_data["career_state"] = new_state
@@ -143,6 +147,7 @@ def simulate_full_season(career_data: dict[str, Any], progress: Callable[[str], 
         "previous_position": prev_pos,
         "growth_lines": growth_lines,
         "new_season": new_state["season_label"],
+        "new_budget": career_data.get("budget"),
         "new_fixture_count": len(new_state["fixtures"]),
         "new_position_estimate": new_pos,
         "cup_winners": cup_winners,

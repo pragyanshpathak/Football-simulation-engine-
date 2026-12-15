@@ -230,6 +230,13 @@
 let sessionId = null, pollTimer = null, roomCode = "";
 let lastState = null, squadViewId = null;
 
+function persistSession() {
+  try { localStorage.setItem("fifa69_session_id", sessionId); } catch (e) {}
+}
+function clearPersistedSession() {
+  try { localStorage.removeItem("fifa69_session_id"); } catch (e) {}
+}
+
 function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
@@ -263,6 +270,7 @@ async function startSession(mode) {
     const data = await resp.json();
     if (!resp.ok) { err.textContent = data.error || "Could not join."; return; }
     sessionId = data.session_id; roomCode = data.room_code;
+    persistSession();
     document.getElementById("lobby-view").classList.add("hidden");
     document.getElementById("room-view").classList.remove("hidden");
     document.getElementById("room-code").textContent = roomCode;
@@ -561,6 +569,7 @@ async function pollState() {
     const data = await resp.json();
     if (!resp.ok) {
       stopPolling();
+      clearPersistedSession();
       document.getElementById("lobby-view").classList.remove("hidden");
       document.getElementById("room-view").classList.add("hidden");
       document.getElementById("lobby-error").textContent = data.error || "Session ended.";
@@ -865,11 +874,34 @@ document.getElementById("copy-code-btn").onclick = async () => {
 };
 document.getElementById("leave-btn").onclick = async () => {
   stopPolling();
+  clearPersistedSession();
   try { await fetch("/api/leave", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({session_id: sessionId})}); } catch (e) {}
   sessionId = null;
   document.getElementById("room-view").classList.add("hidden");
   document.getElementById("lobby-view").classList.remove("hidden");
 };
+
+async function restoreSession() {
+  let saved = null;
+  try { saved = localStorage.getItem("fifa69_session_id"); } catch (e) {}
+  if (!saved) return;
+  sessionId = saved;
+  try {
+    const resp = await fetch("/api/state?session_id=" + encodeURIComponent(sessionId));
+    const data = await resp.json();
+    if (!resp.ok || !data.state || !data.welcome || !data.welcome.room_code) throw new Error("stale session");
+    roomCode = data.welcome.room_code;
+    document.getElementById("lobby-view").classList.add("hidden");
+    document.getElementById("room-view").classList.remove("hidden");
+    document.getElementById("room-code").textContent = roomCode;
+    pollState();
+    pollTimer = setInterval(pollState, 500);
+  } catch (e) {
+    clearPersistedSession();
+    sessionId = null;
+  }
+}
+restoreSession();
 </script>
 </body>
 </html>
