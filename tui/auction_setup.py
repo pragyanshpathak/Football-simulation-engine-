@@ -71,6 +71,8 @@ class AuctionSetupScreen(Screen):
                     yield Input("18", id="au-squad-size")
                     yield Label("Closing wait (seconds):")
                     yield Input("60", id="au-closing-wait")
+                    yield Label("Minimum OVR shown:")
+                    yield Input("80", id="au-min-rating")
                 with Horizontal(classes="toolbar"):
                     yield Label("Minimum GK:")
                     yield Input("2", id="au-min-gk")
@@ -159,6 +161,7 @@ class AuctionSetupScreen(Screen):
                 min_defenders=self._int_input("#au-min-def", "Minimum DEF"),
                 min_midfielders=self._int_input("#au-min-mid", "Minimum MID"),
                 min_forwards=self._int_input("#au-min-fwd", "Minimum FWD"),
+                min_nomination_rating=self._int_input("#au-min-rating", "Minimum OVR shown"),
             )
             engine = AuctionEngine.create(settings, specs)
         except (ValueError, TypeError) as exc:

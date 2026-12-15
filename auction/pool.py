@@ -72,8 +72,12 @@ class PlayerPool:
         return self._by_id[player_id]
 
     def eligible(self) -> list[PoolPlayer]:
-        """Players that may still be nominated (never sold/unsold/nominated)."""
-        return [p for p in self.players if p.status == STATUS_AVAILABLE]
+        """Players that may still be nominated: not sold/unsold/nominated
+        yet, and at or above the minimum nomination OVR (default 80)."""
+        return [
+            p for p in self.players
+            if p.status == STATUS_AVAILABLE and p.rating >= self.settings.min_nomination_rating
+        ]
 
     def weight(self, player: PoolPlayer, recent: list[PoolPlayer] | None = None) -> float:
         """Weighted-nomination weight: quality-biased, never zero.

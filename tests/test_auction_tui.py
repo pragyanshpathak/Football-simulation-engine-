@@ -38,6 +38,7 @@ class AuctionPilotTests(unittest.IsolatedAsyncioTestCase):
         async with app.run_test(size=(140, 50)) as pilot:
             room = await self._start_two_human_game(pilot, app)
             engine = room.engine
+            self.assertEqual(engine.settings.min_nomination_rating, 80)
             self.assertEqual(len(engine.managers), 2)
             self.assertTrue(all(m.kind == "human" for m in engine.managers))
 

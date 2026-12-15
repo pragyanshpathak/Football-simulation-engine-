@@ -248,7 +248,7 @@ class ValidationTests(unittest.TestCase):
 
 class FullLotFlowTests(unittest.TestCase):
     def test_random_lots_never_repeat_players_and_money_is_consistent(self):
-        e = make_engine(seed=3)
+        e = make_engine(seed=3, min_nomination_rating=0)
         seen = set()
         for _ in range(4):
             lot = e.start_next_lot()

@@ -61,6 +61,10 @@ class AuctionSettings:
     min_defenders: int = 6
     min_midfielders: int = 6
     min_forwards: int = 4
+    # Only players at or above this OVR can be nominated (default 80,
+    # per user request). Lower-rated players remain in the database for
+    # other game modes but never appear in the auction.
+    min_nomination_rating: int = 80
 
     def __post_init__(self) -> None:
         if self.format not in (FORMAT_TURN, FORMAT_FREE):
@@ -79,6 +83,8 @@ class AuctionSettings:
             raise ValueError("Positional minimums cannot be negative")
         if sum(minimums) > self.squad_size:
             raise ValueError("Positional minimums sum exceeds squad_size")
+        if not 0 <= self.min_nomination_rating <= 99:
+            raise ValueError("min_nomination_rating must be between 0 and 99")
 
     @property
     def positional_minimums(self) -> dict:

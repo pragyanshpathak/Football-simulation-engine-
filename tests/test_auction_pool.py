@@ -92,13 +92,31 @@ class WeightedNominationTests(unittest.TestCase):
         self.assertLess(share, 0.65)
 
     def test_no_duplicate_nominations(self):
+        pool = build_pool(AuctionSettings(min_nomination_rating=0), squads=small_squads())
         rng = random.Random(7)
-        chosen = [self.pool.nominate_next(rng) for _ in range(len(self.pool))]
+        chosen = [pool.nominate_next(rng) for _ in range(len(pool))]
         ids = [p.player_id for p in chosen]
         self.assertEqual(len(ids), len(set(ids)))
-        self.assertEqual(self.pool.eligible(), [])
+        self.assertEqual(pool.eligible(), [])
+        with self.assertRaises(ValueError):
+            pool.nominate_next(rng)
+
+    def test_nominations_respect_minimum_rating_80_by_default(self):
+        # Default pool context (setUp): only OVR >= 80 may be nominated.
+        self.assertTrue(self.pool.eligible())
+        self.assertGreaterEqual(min(p.rating for p in self.pool.eligible()), 80)
+        rng = random.Random(3)
+        for _ in range(len(self.pool.eligible())):
+            chosen = self.pool.nominate_next(rng)
+            self.assertGreaterEqual(chosen.rating, 80)
         with self.assertRaises(ValueError):
             self.pool.nominate_next(rng)
+
+    def test_minimum_rating_is_configurable(self):
+        pool = build_pool(AuctionSettings(min_nomination_rating=90), squads=small_squads())
+        eligible_ratings = [p.rating for p in pool.eligible()]
+        self.assertTrue(eligible_ratings)
+        self.assertGreaterEqual(min(eligible_ratings), 90)
 
     def test_recent_club_and_position_soft_caps_reduce_weight(self):
         pool = self.pool
