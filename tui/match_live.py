@@ -33,8 +33,9 @@ from rich.text import Text
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.screen import Screen
-from textual.widgets import Button, RichLog, Static
+from textual.widgets import Button, RichLog, Select, Static
 
+from spatial_engine import TacticsConfig
 from tui.live_web import LiveWebServer
 from tui.pitch_view import POSITIONS
 
@@ -308,6 +309,9 @@ class MatchLiveScreen(Screen):
         self._snap_prev = None
         self._snap_curr = None
         self._spatial = False
+        # Live tactical changes (Stage 2): current config + pending apply.
+        self._current_tactics = TacticsConfig()
+        self._pending_tactics: TacticsConfig | None = None
 
     # -- grid sizing -----------------------------------------------------------
 
@@ -350,6 +354,7 @@ class MatchLiveScreen(Screen):
                 Button("⏸ Pause", id="ml-pause-btn"),
                 Button("Speed 1x", id="ml-speed-btn"),
                 Button("⏩ Skip to Full-Time", id="ml-skip-btn"),
+                Button("⚙ Tactics", id="ml-tactics-btn"),
                 Button("Continue", variant="success", id="ml-continue-btn"),
             ),
             classes="panel",
@@ -409,6 +414,18 @@ class MatchLiveScreen(Screen):
             speed = payload.get("speed")
             if speed in (1, 2, 4):
                 self._speed = int(speed)
+
+    def _after_tactics_modal(self, config) -> None:
+        if config is not None:
+            self._current_tactics = config
+            self._pending_tactics = config
+
+    def take_pending_tactics(self):
+        """Polled by the simulation worker thread (via the dashboard)."""
+        if self._pending_tactics is None:
+            return None
+        pending, self._pending_tactics = self._pending_tactics, None
+        return (pending, None, None)
 
     def snapshot_dict(self) -> dict:
         """JSON-serializable live state for the browser view."""
@@ -811,6 +828,9 @@ class MatchLiveScreen(Screen):
             event.button.label = f"Speed {self._speed}x"
         elif bid == "ml-skip-btn":
             self._skip_to_end()
+        elif bid == "ml-tactics-btn":
+            self.app.push_screen(TacticsModal(self._current_tactics),
+                                 self._after_tactics_modal)
         elif bid == "ml-continue-btn":
             if self._finished_result is not None or self._failed:
                 self._dismiss(self._finished_result)
@@ -820,3 +840,92 @@ class MatchLiveScreen(Screen):
 
     def action_skip(self) -> None:
         self._skip_to_end()
+
+
+def _nearest_option(options, current):
+    """Option value closest to `current` (numeric) or exact match (str)."""
+    if isinstance(current, str):
+        return current if any(v == current for _l, v in options) else options[0][1]
+    return min(options, key=lambda kv: abs(float(kv[1]) - float(current)))[1]
+
+
+class TacticsModal(Screen):
+    """In-match tactical changes, applied live to the simulation."""
+
+    def __init__(self, current: TacticsConfig) -> None:
+        super().__init__()
+        self._current = current
+
+    def _select(self, sid, options, current):
+        return Select(options, value=_nearest_option(options, current),
+                      allow_blank=False, id=sid)
+
+    def compose(self) -> ComposeResult:
+        c = self._current
+        rows = [
+            ("Mentality", self._select("tm-mentality",
+                [("Very Defensive", -2.0), ("Defensive", -1.0), ("Balanced", 0.0),
+                 ("Positive", 1.0), ("Attacking", 1.5), ("Very Attacking", 2.0)], c.mentality)),
+            ("Tempo", self._select("tm-tempo",
+                [("Slow", 0.7), ("Standard", 1.0), ("High", 1.3), ("Very Fast", 1.6)], c.tempo)),
+            ("Pressing", self._select("tm-press",
+                [("Low Block", 0.4), ("Mid Block", 1.0), ("High Press", 1.6),
+                 ("Extreme Press", 2.0)], c.press)),
+            ("Counter-Press", self._select("tm-counterpress",
+                [("Off", 0.0), ("Standard", 1.0), ("Heavy", 2.0)], c.counter_press)),
+            ("Defensive Line", self._select("tm-line",
+                [("Drop Deep", -3.0), ("Low", -1.5), ("Standard", 0.0),
+                 ("High", 1.5), ("Push Up", 3.0)], c.line)),
+            ("Team Width", self._select("tm-width",
+                [("Narrow", 0.8), ("Standard", 1.0), ("Wide", 1.25)], c.width)),
+            ("Passing Directness", self._select("tm-direct",
+                [("Shorter Passing", 0.4), ("Standard", 1.0), ("More Direct", 1.6),
+                 ("Much More Direct", 2.0)], c.directness)),
+            ("Transition", self._select("tm-transition",
+                [("Hold Shape", "hold_shape"), ("Balanced", "balanced"),
+                 ("Counter", "counter")], c.transition)),
+            ("Focus Play", self._select("tm-focus",
+                [("Both Wings", "both"), ("Left", "left"), ("Right", "right"),
+                 ("Through Middle", "middle")], c.focus_wing)),
+            ("Force Opposition", self._select("tm-force",
+                [("No Preference", "none"), ("Inside", "inside"),
+                 ("Outside", "outside")], c.force_side)),
+            ("Crossing", self._select("tm-cross",
+                [("Cross Less", 0.6), ("Standard", 1.0), ("Cross More Often", 1.6)], c.cross_freq)),
+            ("Shooting", self._select("tm-shoot",
+                [("Shoot Less", 0.7), ("Standard", 1.0), ("Shoot on Sight", 1.4)], c.shoot_bias)),
+            ("Tackling", self._select("tm-tackle",
+                [("Stay on Feet", 0.6), ("Standard", 1.0), ("Get Stuck In", 1.5)], c.tackle_aggro)),
+        ]
+        yield Vertical(
+            Static("⚙ Tactical Changes — applied live to the match", classes="stat-banner"),
+            *[row[1] for row in rows],
+            Horizontal(
+                Button("Apply", variant="success", id="tm-apply"),
+                Button("Cancel", id="tm-cancel"),
+            ),
+            classes="panel",
+        )
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "tm-cancel":
+            self.dismiss(None)
+            return
+        if event.button.id != "tm-apply":
+            return
+
+        def val(sid):
+            return self.query_one(f"#{sid}", Select).value
+
+        config = TacticsConfig(
+            mentality=float(val("tm-mentality")), tempo=float(val("tm-tempo")),
+            press=float(val("tm-press")), counter_press=float(val("tm-counterpress")),
+            line=float(val("tm-line")), width=float(val("tm-width")),
+            directness=float(val("tm-direct")), transition=str(val("tm-transition")),
+            focus_wing=str(val("tm-focus")), force_side=str(val("tm-force")),
+            cross_freq=float(val("tm-cross")), shoot_bias=float(val("tm-shoot")),
+            tackle_aggro=float(val("tm-tackle")),
+            buildup=self._current.buildup,
+            mark_player_idx=self._current.mark_player_idx,
+        )
+        self.dismiss(config)

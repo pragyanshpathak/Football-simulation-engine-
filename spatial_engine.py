@@ -16,6 +16,7 @@ database carries only overall rating/age/potential.
 
 from __future__ import annotations
 
+import dataclasses
 import math
 import random
 import time
@@ -29,6 +30,7 @@ from match_engine import (  # noqa: E402
     predict_match,
     resolve_starting_xi,
 )
+from game_data import player_attrs as _player_attrs
 from tui.pitch_view import POSITIONS
 
 PITCH_L = 105.0
@@ -46,7 +48,7 @@ def _clamp(v, lo, hi):
     return max(lo, min(hi, v))
 
 
-def _derive_attrs(player: dict) -> dict:
+def _derived_attrs(player: dict) -> dict:
     """Deterministic sub-attributes from name hash + position group + OVR."""
     rating = float(player.get("rating", 70) or 70)
     name = str(player.get("name", "Unknown"))
@@ -78,6 +80,146 @@ def _derive_attrs(player: dict) -> dict:
     return attrs
 
 
+def _derive_attrs(player: dict, team: str | None = None) -> dict:
+    """Player attributes: authentic CSV values where available, with the
+    deterministic derived set as fallback for any missing equivalent
+    (youth products/regens have no source row)."""
+    attrs = _derived_attrs(player)
+    # Neutral defaults for authentic-only extras (overridden below).
+    attrs.update({
+        "aggression": 55.0, "intercepting": attrs["positioning"],
+        "jumping": 60.0, "agility": attrs["pace"], "balance": 70.0,
+        "curve": 65.0, "fk_accuracy": 55.0, "penalties": 65.0,
+        "shot_power": attrs["finishing"], "long_shots": 60.0,
+        "volleys": 60.0, "awareness": attrs["positioning"],
+        "gk_diving": 40.0, "gk_handling": 45.0, "gk_kicking": 45.0,
+        "gk_positioning": attrs["positioning"], "gk_reflexes": attrs["reactions"],
+        "acceleration": attrs["pace"], "sprint_speed": attrs["pace"],
+        "playstyles": [], "preferred_foot": "",
+    })
+    try:
+        auth = _player_attrs.attrs_for(player, team)
+    except Exception:
+        auth = None
+    if not auth:
+        return attrs
+
+    def num(col, fallback):
+        value = auth.get(col)
+        return float(value) if isinstance(value, (int, float)) and value is not None else fallback
+
+    slot = player.get("_slot") or player.get("position", "CM")
+    is_gk = slot == "GK"
+    attrs["pace"] = num("movement_sprint_speed", attrs["pace"])
+    attrs["acceleration"] = num("movement_acceleration", attrs["acceleration"])
+    attrs["sprint_speed"] = attrs["pace"]
+    attrs["passing"] = num("attacking_short_passing", attrs["passing"])
+    attrs["technique"] = num("skill_ball_control", attrs["technique"])
+    attrs["vision"] = num("mentality_vision", attrs["vision"])
+    attrs["dribbling"] = num("skill_dribbling", attrs["dribbling"])
+    attrs["finishing"] = num("attacking_finishing", attrs["finishing"])
+    attrs["tackling"] = (2 * num("defending_standing_tackle", attrs["tackling"])
+                         + num("defending_sliding_tackle", attrs["tackling"])) / 3.0
+    attrs["positioning"] = (num("goalkeeping_positioning", attrs["positioning"]) if is_gk
+                            else num("mentality_positioning", attrs["positioning"]))
+    attrs["reactions"] = (num("goalkeeping_reflexes", attrs["reactions"]) if is_gk
+                          else num("movement_reactions", attrs["reactions"]))
+    attrs["strength"] = num("power_strength", attrs["strength"])
+    attrs["composure"] = num("mentality_composure", attrs["composure"])
+    attrs["crossing"] = num("attacking_crossing", attrs["crossing"])
+    attrs["heading"] = num("attacking_heading_accuracy", attrs["heading"])
+    attrs["stamina"] = num("power_stamina", attrs["stamina"])
+    attrs["aggression"] = num("mentality_aggression", attrs["aggression"])
+    attrs["intercepting"] = num("mentality_interceptions", attrs["intercepting"])
+    attrs["jumping"] = num("power_jumping", attrs["jumping"])
+    attrs["agility"] = num("movement_agility", attrs["agility"])
+    attrs["balance"] = num("movement_balance", attrs["balance"])
+    attrs["curve"] = num("skill_curve", attrs["curve"])
+    attrs["fk_accuracy"] = num("skill_fk_accuracy", attrs["fk_accuracy"])
+    attrs["penalties"] = num("mentality_penalties", attrs["penalties"])
+    attrs["shot_power"] = num("power_shot_power", attrs["shot_power"])
+    attrs["long_shots"] = num("power_long_shots", attrs["long_shots"])
+    attrs["volleys"] = num("attacking_volleys", attrs["volleys"])
+    attrs["awareness"] = num("defending_awareness", attrs["awareness"])
+    attrs["gk_diving"] = num("goalkeeping_diving", attrs["gk_diving"])
+    attrs["gk_handling"] = num("goalkeeping_handling", attrs["gk_handling"])
+    attrs["gk_kicking"] = num("goalkeeping_kicking", attrs["gk_kicking"])
+    attrs["gk_positioning"] = num("goalkeeping_positioning", attrs["gk_positioning"])
+    attrs["gk_reflexes"] = num("goalkeeping_reflexes", attrs["gk_reflexes"])
+    playstyles = auth.get("playstyles") or []
+    attrs["playstyles"] = list(playstyles)
+    attrs["preferred_foot"] = auth.get("preferred_foot") or ""
+    # Playstyle traits nudge the relevant authentic attribute.
+    styles = set(playstyles)
+    if styles & {"Rapid", "Quick Step", "Quick Step+"}:
+        attrs["pace"] += 3
+    if "Precision Header" in styles:
+        attrs["heading"] += 5
+    if "Enforcer" in styles:
+        attrs["aggression"] += 12
+    if "Gamechanger" in styles:
+        attrs["composure"] += 4
+    if styles & {"Technical", "First Touch"}:
+        attrs["technique"] += 2
+        attrs["dribbling"] += 2
+    for key in list(attrs):
+        if isinstance(attrs[key], float):
+            attrs[key] = _clamp(attrs[key], 5.0, 99.0)
+    return attrs
+
+
+def _assign_role(slot: str, attrs: dict) -> tuple[str, str]:
+    """Default role + duty from slot and attributes (Stage 2)."""
+    if slot == "GK":
+        return ("sweeper_keeper", "support") if attrs.get("gk_kicking", 0) >= 68 \
+            else ("goalkeeper", "defend")
+    if slot == "CB":
+        if attrs.get("passing", 0) >= 76:
+            return "ball_playing_defender", "support"
+        return "no_nonsense_cb", "defend"
+    if slot in ("LB", "RB"):
+        if attrs.get("crossing", 0) >= 74 or attrs.get("pace", 0) >= 82:
+            return "wing_back", "attack"
+        return "full_back", "support"
+    if slot == "CDM":
+        if attrs.get("vision", 0) >= 85 and attrs.get("passing", 0) >= 84:
+            return "regista", "support"
+        if attrs.get("tackling", 0) >= 84:
+            return "ball_winning_midfielder", "defend"
+        if attrs.get("long_shots", 0) >= 82:
+            return "segundo_volante", "attack"
+        return "anchor", "defend"
+    if slot == "CM":
+        if attrs.get("passing", 0) >= 86:
+            return "deep_lying_playmaker", "support"
+        if attrs.get("dribbling", 0) >= 82:
+            return "mezzala", "attack"
+        if attrs.get("stamina", 0) >= 85:
+            return "box_to_box_midfielder", "support"
+        return "central_midfielder", "support"
+    if slot == "CAM":
+        return "advanced_playmaker", "attack"
+    if slot in ("LM", "RM", "LW", "RW"):
+        foot = str(attrs.get("preferred_foot") or "")
+        # Inverted winger: naturally plays off the opposite flank.
+        inverted = (slot in ("LW", "LM") and foot == "Right") or \
+            (slot in ("RW", "RM") and foot == "Left")
+        if inverted or attrs.get("dribbling", 0) >= 86:
+            return "inside_forward", "attack"
+        return "winger", "attack"
+    if slot in ("ST", "CF"):
+        if attrs.get("passing", 0) >= 84 and attrs.get("finishing", 0) >= 82:
+            return "false_nine", "attack"
+        if attrs.get("strength", 0) >= 84 and attrs.get("heading", 0) >= 78:
+            return "target_forward", "attack"
+        if attrs.get("pace", 0) >= 80 and attrs.get("aggression", 0) >= 78:
+            return "pressing_forward", "attack"
+        if attrs.get("pace", 0) >= 82 and attrs.get("finishing", 0) >= 84:
+            return "complete_forward", "attack"
+        return "advanced_forward", "attack"
+    return "central_midfielder", "support"
+
+
 @dataclass
 class TacticsConfig:
     mentality: float = 0.0      # -2 very defensive .. +2 very attacking
@@ -87,10 +229,28 @@ class TacticsConfig:
     press: float = 1.0          # 0 low block .. 2 high press
     line: float = 0.0           # defensive line shift metres (+ higher)
     buildup: str = "short"      # short | mixed | long
+    # Stage 2 extensions
+    counter_press: float = 1.0  # 0 off .. 2 heavy counter-press
+    transition: str = "balanced"  # balanced | counter | hold_shape
+    focus_wing: str = "both"    # both | left | right | middle
+    cross_freq: float = 1.0     # >1 cross more often
+    shoot_bias: float = 1.0     # >1 shoot more readily
+    force_side: str = "none"    # none | inside | outside (defensive funnel)
+    tackle_aggro: float = 1.0   # >1 get stuck in (more fouls), <1 stay on feet
+    mark_player_idx: int | None = None  # opposition instruction: man-mark XI index
 
     def copy(self) -> "TacticsConfig":
-        return TacticsConfig(self.mentality, self.tempo, self.directness,
-                             self.width, self.press, self.line, self.buildup)
+        return TacticsConfig(**self.to_dict())
+
+    def to_dict(self) -> dict:
+        return {f.name: getattr(self, f.name) for f in dataclasses.fields(self)}
+
+    @classmethod
+    def from_dict(cls, data: dict | None) -> "TacticsConfig":
+        if not data:
+            return cls()
+        allowed = {f.name for f in dataclasses.fields(cls)}
+        return cls(**{k: v for k, v in data.items() if k in allowed})
 
 
 @dataclass
@@ -113,6 +273,9 @@ class Agent:
     stumble: float = 0.0
     grace_until: float = 0.0    # no tackle in the first touch after receiving
     consec_dribbles: int = 0    # dribble windows in a row (pass after carrying)
+    role: str = ""              # Stage 2 role (assigned by slot/attributes)
+    duty: str = "support"       # defend | support | attack
+    instructions: dict = field(default_factory=dict)  # individual instructions
     decide_in: float = 0.6
     dribble_target: tuple | None = None
     stats: dict = field(default_factory=lambda: {
@@ -217,13 +380,14 @@ class SpatialMatch:
                 slot = p.get("_slot") or p.get("position", "CM")
                 base = _base_metres(p, formation, counter, side == "home")
                 agent = Agent(player=p, side=side, slot=slot, idx=i,
-                              attrs=_derive_attrs(p), base=base, pos=base, target=base)
+                              attrs=_derive_attrs(p, team=name), base=base, pos=base, target=base)
+                agent.role, agent.duty = _assign_role(slot, agent.attrs)
                 team.agents.append(agent)
             for p in bench:
                 slot = p.get("_slot") or p.get("position", "CM")
                 base = _base_metres(p, formation, counter, side == "home")
                 team.bench.append(Agent(player=p, side=side, slot=slot or "CM", idx=-1,
-                                        attrs=_derive_attrs(p), base=base, pos=base,
+                                        attrs=_derive_attrs(p, team=name), base=base, pos=base,
                                         target=base, active=False))
             self.teams[side] = team
 
@@ -264,6 +428,7 @@ class SpatialMatch:
         self._sub_windows = {50, 60, 70, 80, 85}
         self._fired_sub_windows: set[int] = set()
         self._last_situational_min = -10
+        self._counter_until: dict[str, float] = {"home": -99.0, "away": -99.0}
 
     # -- helpers ----------------------------------------------------------------
 
@@ -349,6 +514,8 @@ class SpatialMatch:
         return math.hypot(gx - pos[0], gy - pos[1])
 
     def _set_owned(self, agent: Agent, decide_delay=None):
+        if agent.side != self.possession_side:
+            self._counter_until[agent.side] = self.clock_sec + 6.0
         self.owner = agent
         self.ball_state = "owned"
         self.pass_info = None
@@ -361,7 +528,7 @@ class SpatialMatch:
         agent.consec_dribbles = 0
         if decide_delay is None:
             opp, od = self._nearest_opponent(agent)
-            decide_delay = 1.2 if od < 2.5 else 5.0
+            decide_delay = 2.2 if od < 2.5 else 6.0
             decide_delay /= max(0.6, tempo)
         agent.decide_in = max(0.25, decide_delay)
 
@@ -452,15 +619,31 @@ class SpatialMatch:
             press_targets = {}
             if not has_ball and self.owner is not None and self.ball_state != "restart":
                 carrier = self.owner
+                def _press_key(a):
+                    pri = 0 if a.instructions.get("press_more") else \
+                        1 if a.role == "pressing_forward" else 2
+                    return (pri, math.hypot(a.pos[0] - carrier.pos[0],
+                                            a.pos[1] - carrier.pos[1]))
                 pressers = sorted(
-                    (a for a in team.on_pitch() if a.slot != "GK"),
-                    key=lambda a: math.hypot(a.pos[0] - carrier.pos[0], a.pos[1] - carrier.pos[1]))
-                n_press = 1 if tac.press < 0.8 else 2 if tac.press < 1.5 else 3
+                    (a for a in team.on_pitch() if a.slot != "GK"
+                     and not a.instructions.get("press_less")),
+                    key=_press_key)
+                eff_press = tac.press * (0.6 + 0.4 * tac.counter_press)
+                n_press = 1 if eff_press < 0.8 else 2 if eff_press < 1.5 else 3
+                if self.clock_sec < self._counter_until.get(side, -99.0) \
+                        and tac.counter_press >= 1.0:
+                    n_press = max(n_press, 2 if tac.counter_press < 1.5 else 3)
                 own_gx, own_gy = self.goal_point(self.other(side))
                 for pi, a in enumerate(pressers[:n_press]):
                     if pi == 0:
+                        lead_y = carrier.pos[1] + carrier.vel[1] * 0.7
+                        side_sign = 1.0 if carrier.pos[1] > PITCH_W / 2 else -1.0
+                        if tac.force_side == "outside":
+                            lead_y += 2.0 * side_sign  # funnel toward touchline
+                        elif tac.force_side == "inside":
+                            lead_y -= 2.0 * side_sign  # funnel toward centre
                         press_targets[id(a)] = (carrier.pos[0] + carrier.vel[0] * 0.7,
-                                                carrier.pos[1] + carrier.vel[1] * 0.7)
+                                                lead_y)
                     else:
                         # Second presser screens the lane to goal instead of
                         # chasing the same point as the first.
@@ -490,7 +673,36 @@ class SpatialMatch:
                 opp_side = self.other(side)
                 own_gx, own_gy = self.goal_point(opp_side)
                 assigned: set[int] = set()
-                defenders = sorted((a for a in team.on_pitch() if a.slot != "GK"),
+                # Priority assignments first: team opposition instruction
+                # (mark_player_idx) and individual mark_specific instructions.
+                priorities: list[tuple] = []
+                if tac.mark_player_idx is not None:
+                    tgt = next((o for o in self.teams[opp_side].on_pitch()
+                                if o.idx == tac.mark_player_idx), None)
+                    pool = [d for d in team.on_pitch() if d.slot != "GK"]
+                    if tgt is not None and pool:
+                        d0 = min(pool, key=lambda d: (0 if d.group == tgt.group else 1,
+                                                      math.hypot(d.pos[0] - tgt.pos[0],
+                                                               d.pos[1] - tgt.pos[1])))
+                        priorities.append((d0, tgt))
+                for d in team.on_pitch():
+                    ms = d.instructions.get("mark_specific")
+                    if ms is None:
+                        continue
+                    tgt = next((o for o in self.teams[opp_side].on_pitch()
+                                if o.idx == int(ms)), None)
+                    if tgt is not None:
+                        priorities.append((d, tgt))
+                used_defenders: set[int] = set()
+                for d0, tgt in priorities:
+                    if id(d0) in used_defenders or id(tgt) in assigned:
+                        continue
+                    used_defenders.add(id(d0))
+                    assigned.add(id(tgt))
+                    marks[id(d0)] = (tgt.pos[0] + (own_gx - tgt.pos[0]) * 0.14,
+                                     tgt.pos[1] + (own_gy - tgt.pos[1]) * 0.14)
+                defenders = sorted((a for a in team.on_pitch() if a.slot != "GK"
+                                    and id(a) not in used_defenders),
                                    key=lambda a: self.progress(side, a.base[0]))
                 for d in defenders:
                     cands = [o for o in self.teams[opp_side].on_pitch()
@@ -552,6 +764,20 @@ class SpatialMatch:
                         + tac.mentality * 1.2
                     if a.slot == "CDM":
                         prog_push -= 2.0  # anchor in front of the defence
+                # Role/duty/transition shaping on top of the base push.
+                if has_ball:
+                    prog_push += {"attack": 2.0, "defend": -2.0}.get(a.duty, 0.0)
+                    if a.role in ("target_forward", "ball_playing_defender"):
+                        prog_push += 1.0
+                    if tac.transition == "counter" and group in ("MID", "FWD"):
+                        prog_push += 1.5
+                    if tac.transition == "hold_shape":
+                        prog_push -= 1.0
+                else:
+                    if a.duty == "attack":
+                        prog_push += 1.0
+                    if a.role == "anchor":
+                        prog_push -= 1.0
                 # Defending teams tuck toward the ball side (full-backs do
                 # not stay pinned wide while the ball is central).
                 wide_factor = 0.10 if has_ball else 0.22
@@ -560,6 +786,21 @@ class SpatialMatch:
                 ty = by + wide_push
                 if group in ("FWD",) and has_ball:
                     ty = by + wide_push * 1.4  # forwards stay wide / split
+                if has_ball and a.role == "false_nine" and group == "FWD":
+                    tx -= attack * 9.0  # drops between the lines to combine
+                ins = a.instructions
+                if ins.get("hold_position"):
+                    tx, ty = bx, by
+                if ins:
+                    if ins.get("stay_wider"):
+                        ty += 3.5 if by > PITCH_W / 2 else -3.5
+                    if ins.get("sit_narrower"):
+                        ty = PITCH_W / 2 + (ty - PITCH_W / 2) * 0.6
+                    if ins.get("get_further_forward"):
+                        tx += attack * 4.0
+                    if ins.get("roam"):
+                        tx += 2.2 * math.sin(self._t * 0.6 + a.idx * 1.7)
+                        ty += 2.2 * math.cos(self._t * 0.5 + a.idx * 1.3)
                 a.target = (_clamp(tx, 1.5, PITCH_L - 1.5), _clamp(ty, 1.5, PITCH_W - 1.5))
             # Corner routine shapes override while a corner restart runs.
             if self.ball_state == "restart" and self.restart_kind == "corner" \
@@ -571,6 +812,8 @@ class SpatialMatch:
         bx, by = self.ball_pos
         dist = math.hypot(bx - gx, by - gy)
         depth = _clamp(2.0 + dist * 0.08, 2.0, 7.0)
+        if gk.role == "sweeper_keeper":
+            depth += 2.0  # sweeper steps out to claim through balls
         if self.ball_state == "owned" and self.owner is gk:
             return (gx - self.attack_dir(gk.side) * 3.0, gy)
         # Point on the ball->goal-centre line, depth metres in front of goal.
@@ -676,6 +919,8 @@ class SpatialMatch:
                 drain_per_sec = 0.0035 + speed * 0.0020
                 if self.possession_side != side and self.ball_state == "owned" and speed > 4:
                     drain_per_sec += team.tactics.press * 0.0012
+                if a.role == "box_to_box_midfielder":
+                    drain_per_sec *= 0.85  # engine-like tolerance for repeat efforts
                 base = float(a.attrs.get("stamina", 85))
                 drain_per_sec *= 90.0 / max(50.0, base)
                 a.stamina = _clamp(a.stamina - drain_per_sec * dt, 25.0, 100.0)
@@ -836,8 +1081,8 @@ class SpatialMatch:
             if not (near_path or near_ball):
                 continue
             info["attempted"].add(id(opp))
-            p_int = _clamp(0.16 + (opp.eff("positioning") - 70) * 0.006
-                           + (opp.eff("tackling") - 70) * 0.004
+            p_int = _clamp(0.20 + (opp.eff("intercepting") - 70) * 0.006
+                           + (opp.eff("tackling") - 70) * 0.003
                            - (info["quality"] - 0.5) * 0.35, 0.03, 0.62)
             if self.rng.random() < p_int:
                 opp.stats["interceptions"] += 1
@@ -1065,7 +1310,8 @@ class SpatialMatch:
         # target) (~0.8), adjusted by keeper quality and positioning.
         quality_adj = (reactions - 112.0) * 0.004 - line_dist * 0.022
         if info["penalty"]:
-            p_save = _clamp(0.24 + quality_adj, 0.08, 0.55)
+            p_save = _clamp(0.24 + quality_adj - (shooter.eff("penalties") - 70) * 0.003,
+                            0.08, 0.55)
         else:
             p_save = _clamp(1.0 - info["xg"] * 1.18 + quality_adj, 0.12, 0.90)
         if self.rng.random() >= p_save:
@@ -1077,7 +1323,8 @@ class SpatialMatch:
             self.teams[shooter.side].stats["on_target"] += 1
         label = self.minute_label()
         header_txt = " header" if info["header"] else ""
-        collect = self.rng.random() < 0.55
+        collect_p = _clamp(0.35 + (gk.eff("gk_handling") - 70) * 0.006, 0.1, 0.85)
+        collect = self.rng.random() < collect_p
         self.emit("save", self.teams[gk.side].name,
                   f"🧤 {label}' SAVE! {gk.name} keeps out {shooter.name}'s{header_txt} shot!")
         self._bump_momentum(0.05 if gk.side == "home" else -0.05)
@@ -1255,7 +1502,8 @@ class SpatialMatch:
         team = self.teams[side]
         gx, gy = self.goal_point(side)
         spot = (gx - self.attack_dir(side) * 11.0, gy)
-        taker = max(team.on_pitch(), key=lambda a: a.eff("finishing") + a.eff("composure"))
+        taker = max(team.on_pitch(), key=lambda a: a.eff("finishing") + a.eff("composure")
+                    + a.eff("penalties"))
         taker.pos = spot
         self.ball_pos = spot
         self.ball_vel = (0.0, 0.0)
@@ -1310,6 +1558,8 @@ class SpatialMatch:
         # Desperation in the box: defenders engage far more readily.
         if self._dist_to_goal(carrier.side, carrier.pos) < 18.0:
             rate *= 1.5
+        if d.instructions.get("press_more"):
+            rate *= 1.3
         if self.rng.random() > dt * rate * (0.7 + self.teams[d.side].tactics.press * 0.3):
             return
         d.tackle_cd = 1.4
@@ -1318,7 +1568,8 @@ class SpatialMatch:
             - (carrier.eff("dribbling") + carrier.eff("composure")) / 2
         tac = self.teams[d.side].tactics
         p_win = _clamp(0.30 + duel * 0.012 + (tac.press - 1.0) * 0.04
-                       + (carrier.stamina - d.stamina) * -0.001, 0.08, 0.68)
+                       + (carrier.stamina - d.stamina) * -0.001
+                       + (0.05 if d.role == "anchor" else 0.0), 0.08, 0.68)
         if carrier_speed > 2.0:
             p_win *= 0.85  # a carrier at full stride is hard to legally stop
         if self.rng.random() < p_win:
@@ -1330,6 +1581,14 @@ class SpatialMatch:
             # more careful inside their own box, where a foul = penalty.
             in_own_box = self.progress(d.side, d.pos[0]) < 17.0
             foul_p = 0.012 if in_own_box else 0.028
+            # Aggressive players (authentic mentality_aggression) foul more;
+            # a conservative instruction calms the same player down.
+            foul_p *= 0.55 + d.eff("aggression") * 0.008
+            if d.instructions.get("tackle_harder"):
+                foul_p *= 1.8
+            if d.instructions.get("tackle_conservative"):
+                foul_p *= 0.4
+            foul_p *= self.teams[d.side].tactics.tackle_aggro
             if self.rng.random() < foul_p:
                 self._foul(d, carrier, won_tackle=True)
                 if self.ball_state != "owned" or self.owner is not d:
@@ -1342,7 +1601,7 @@ class SpatialMatch:
         carrier.stats["dribbles_succ"] += 1
         d.stumble = max(d.stumble, 0.7)
         d.tackle_cd = 1.6
-        if self.rng.random() < 0.015:
+        if self.rng.random() < 0.015 * (0.55 + d.eff("aggression") * 0.008):
             self._foul(d, carrier, won_tackle=False)
         return
 
@@ -1410,8 +1669,10 @@ class SpatialMatch:
         pressure = _clamp(1.0 - od / 8.0, 0.0, 1.0)
         label_side = team.name
 
-        # Defensive third under pressure: clear it.
-        if prog < 22 and pressure > 0.45 and carrier.group in ("DEF", "GK"):
+        # Defensive third under pressure: clear it — unless the carrier is a
+        # ball-playing defender, who plays out instead.
+        if prog < 22 and pressure > 0.45 and carrier.group in ("DEF", "GK") \
+                and carrier.role != "ball_playing_defender":
             carrier.stats["clearances"] += 1
             team.stats["clearances"] += 1
             target = (carrier.pos[0] + attack * self.rng.uniform(28, 42),
@@ -1421,8 +1682,13 @@ class SpatialMatch:
 
         # Shoot?
         xg_here = self._shot_xg(side, carrier.pos)
-        shoot_threshold = _clamp(0.32 - tac.mentality * 0.025 - (tac.tempo - 1.0) * 0.05
-                                 - self.quality_adj * 0.01, 0.06, 0.46)
+        shoot_threshold = _clamp(0.36 - tac.mentality * 0.025 - (tac.tempo - 1.0) * 0.05
+                                 - self.quality_adj * 0.01, 0.06, 0.50)
+        shoot_threshold /= max(0.4, tac.shoot_bias)
+        if carrier.instructions.get("shoot_more"):
+            shoot_threshold *= 0.6
+        if carrier.instructions.get("shoot_less"):
+            shoot_threshold *= 1.6
         shoot_u = -10.0
         if dist_goal < 36:
             shoot_u = xg_here * 9 + (carrier.eff("finishing") - 70) * 0.05 - pressure * 1.2
@@ -1430,7 +1696,10 @@ class SpatialMatch:
                 shoot_u -= 1.2  # rushed under pressure
             if od < 2.0 and xg_here < 0.35:
                 shoot_u -= 2.5  # a defender is on top of him: lay it off instead
-            gate = shoot_threshold * (0.75 if dist_goal < 16 else 1.0)
+            gate = shoot_threshold * (0.9 if dist_goal < 16 else 1.0)
+            if carrier.eff("long_shots") >= 82 and dist_goal >= 18:
+                gate *= 0.45  # genuine long-shot threats let fly from range
+                shoot_u += (carrier.eff("long_shots") - 80) * 0.06
             if xg_here < gate:
                 shoot_u -= 6.0  # not a real chance yet: keep playing
         # Cross? Only from wide in the final third with a teammate
@@ -1442,6 +1711,7 @@ class SpatialMatch:
         if wide and prog > 62 and dist_goal < 38 \
                 and any(a is not carrier for a in box_targets):
             cross_u = 2.0 + (carrier.eff("crossing") - 70) * 0.07 + tac.mentality * 0.4
+        cross_u *= tac.cross_freq
         # Dribble?
         space_ahead = self._space_ahead(carrier)
         dribble_u = 0.2 + (carrier.eff("dribbling") - 70) * 0.06 + space_ahead * 0.25 \
@@ -1455,6 +1725,10 @@ class SpatialMatch:
             for o in self.teams[self.other(side)].on_pitch())
         if lane_blocked:
             dribble_u -= 2.2 - max(0.0, (carrier.eff("dribbling") - 72)) * 0.05
+        if carrier.instructions.get("dribble_more"):
+            dribble_u += 1.5
+        if carrier.instructions.get("dribble_less"):
+            dribble_u -= 1.5
         # Best pass?
         pass_choice = self._best_pass(carrier)
         pass_u = pass_choice[0] if pass_choice else -10.0
@@ -1579,6 +1853,24 @@ class SpatialMatch:
                 kind = "long" if kind == "ground" else kind
                 u -= (dist - 30) * 0.05 * (2.0 - tac.directness * 0.4)
                 u -= pressure * 1.5
+            # Role / instruction / focus-wing receiver bonuses.
+            if mate.role in ("advanced_playmaker", "deep_lying_playmaker", "regista"):
+                u += 1.0  # playmakers attract the ball in dangerous zones
+            if kind == "long" and mate.role == "target_forward":
+                u += 1.2  # hit the target man with the long ball
+            if mate.instructions.get("move_into_channels"):
+                u += 1.0
+            if tac.focus_wing == "left" and mate.pos[1] < PITCH_W / 2:
+                u += 1.2
+            elif tac.focus_wing == "right" and mate.pos[1] > PITCH_W / 2:
+                u += 1.2
+            elif tac.focus_wing == "middle" and abs(mate.pos[1] - PITCH_W / 2) < 12:
+                u += 1.0
+            if kind in ("through", "long"):
+                if carrier.instructions.get("more_risks"):
+                    u *= 1.25
+                if carrier.instructions.get("fewer_risks"):
+                    u *= 0.7
             u += (carrier.eff("passing") - 70) * 0.02
             if best is None or u > best[0]:
                 best = (u, mate, kind)
@@ -1654,6 +1946,8 @@ class SpatialMatch:
         incoming.base = out.base
         incoming.slot = out.slot
         incoming.idx = out.idx
+        incoming.role, incoming.duty = _assign_role(incoming.slot, incoming.attrs)
+        incoming.instructions = dict(out.instructions)
         incoming.entered_minute = self.minute
         incoming.stamina = 100.0
         team.agents[out.idx] = incoming
@@ -1694,12 +1988,50 @@ class SpatialMatch:
             team = self.teams[side]
             diff = team.goals - self.teams[self.other(side)].goals
             tac = team.tactics
-            if diff < 0 and self.minute > 60:
-                tac.mentality = _clamp(tac.mentality + 0.25, -1.0, 2.0)
-                tac.press = _clamp(tac.press + 0.15, 0.4, 2.0)
+            if diff < 0 and diff >= -2 and self.minute > 60:
+                # Chase respectably when within reach; teams three down do
+                # not infinitely open up (that just feeds blowout cascades).
+                tac.mentality = _clamp(tac.mentality + 0.15, -1.0, 1.2)
+                tac.press = _clamp(tac.press + 0.08, 0.4, 1.6)
             elif diff > 0 and self.minute > 72:
                 tac.mentality = _clamp(tac.mentality - 0.2, -2.0, 1.5)
                 tac.tempo = max(0.7, tac.tempo * 0.97)
+
+    # -- live tactical changes (Stage 2) ---------------------------------------------------
+
+    def apply_tactics(self, side: str, config=None, roles=None, instructions=None) -> None:
+        """Apply a live tactical change to one team (thread-safe enough for
+        the UI poll: plain attribute writes between ticks)."""
+        team = self.teams[side]
+        if config is not None:
+            team.tactics = config.copy() if isinstance(config, TacticsConfig) \
+                else TacticsConfig.from_dict(config)
+        if roles:
+            for key, value in roles.items():
+                agent = self._agent_by_ref(side, key)
+                if agent is None:
+                    continue
+                if isinstance(value, (list, tuple)):
+                    agent.role = str(value[0])
+                    if len(value) > 1:
+                        agent.duty = str(value[1])
+                else:
+                    agent.role = str(value)
+        if instructions:
+            for key, value in instructions.items():
+                agent = self._agent_by_ref(side, key)
+                if agent is not None and isinstance(value, dict):
+                    agent.instructions.update(value)
+
+    def _agent_by_ref(self, side: str, ref):
+        agents = self.teams[side].agents
+        if isinstance(ref, int) or (isinstance(ref, str) and ref.lstrip("-").isdigit()):
+            idx = int(ref)
+            return agents[idx] if 0 <= idx < len(agents) else None
+        for a in agents:
+            if a.name == ref:
+                return a
+        return None
 
     # -- coach decisions -----------------------------------------------------------------
 
@@ -1812,7 +2144,8 @@ def simulate_match_spatial(home_players, away_players, home_name="Home", away_na
                            rng: random.Random | None = None, on_event=None,
                            on_snapshot=None, pace_fn=None, duration_minutes: float = 90.0,
                            home_tactics: TacticsConfig | None = None,
-                           away_tactics: TacticsConfig | None = None) -> DetailedMatchResult:
+                           away_tactics: TacticsConfig | None = None,
+                           tactics_poll=None) -> DetailedMatchResult:
     """Run a full spatial match and return a classic-compatible result.
 
     ``pace_fn`` (optional) returns a speed multiplier (0 = hold): when
@@ -1845,6 +2178,16 @@ def simulate_match_spatial(home_players, away_players, home_name="Home", away_na
 
     tick = 0
     while not match.done:
+        # Live tactical changes from the UI arrive via the poll callable:
+        # returns (config, roles, instructions) for the managed team or None.
+        if tactics_poll is not None and tick % 10 == 0:
+            try:
+                update = tactics_poll()
+            except Exception:
+                update = None
+            if update:
+                cfg, roles, instructions = (list(update) + [None, None, None])[:3]
+                match.apply_tactics(match.managed_side, cfg, roles, instructions)
         snap = match.step(DT)
         tick += 1
         if on_snapshot is not None and tick % 2 == 0:

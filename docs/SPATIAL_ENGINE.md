@@ -58,11 +58,20 @@ Tick-based (dt = 0.25 match-seconds), fully spatial, renderer-independent:
 
 ## Roadmap (later stages, deliberately staged)
 
-- **Stage 2 — interactive tactics**: in-match TUI/browser tactical panel
-  (mentality, tempo, pressing, defensive line, width, focus wings,
-  per-player instructions) wired into `TacticsConfig`, plus role/duty
-  system (AP, BWM, BBM, IF, WB, BPD, pressing forward…) modifying
-  utility weights and shape targets.
+- **Stage 2 — interactive tactics** *(implemented)*: in-match TUI
+  Tactics modal (mentality, tempo, pressing, counter-press, defensive
+  line, width, directness, transition, focus wing, force-inside/outside,
+  crossing/shooting/tackling tendencies) applied live mid-match via a
+  worker poll; role/duty assignments (advanced/deep-lying playmaker,
+  anchor, regista, ball-winner, box-to-box, mezzala, segundo volante,
+  complete/target/pressing/false-nine forwards, inside forward/winger,
+  wing-back, ball-playing/no-nonsense defenders, sweeper keeper) with
+  behavioural effects on shape, pressing, duels and pass choice;
+  per-player instructions (wider/narrower, channels, roam, hold
+  position, further forward, risk, shoot/dribble/press more-less, man-
+  marking, tackle aggression); opposition instruction (man-mark a
+  specific opponent); unlimited JSON presets
+  (`tactics_presets.py`, saved under FootballGameSaves).
 - **Stage 3 — set-piece routines**: corner delivery variants (near/far/
   short), free-kick walls and routines, throw-in routines, second-ball
   structures; offside detection on through balls.
@@ -70,16 +79,22 @@ Tick-based (dt = 0.25 match-seconds), fully spatial, renderer-independent:
   momentum/xG-from-simulation graphs, tactical-cam zoom, substitution
   and tactic-change commentary.
 
-Calibration (headless batches, current constants): top-vs-mid Premier
-League fixtures average ≈ 9 goals and ≈ 35 shots per 90 minutes with
-~82% pass completion — a high-scoring, FM-arcade level rather than a
+Calibration (headless batches, current constants, authentic FC27
+attributes): Arsenal–Chelsea ≈ 4 goals and 25–36 shots per 90 minutes
+at ~82% pass completion; occasional cascade matches (one Liverpool–
+Chelsea seed produced 19 goals) still occur when a strong front line
+repeatedly beats a weak defence and the chase-the-game AI opens the
+match up. This is a high-scoring FM-arcade level rather than a
 real-world 2.7 goals/match. The stronger XI (by OVR profile) wins
 clearly more often; reverse fixtures confirm this is team strength in
 the data, not home bias. Early iterations produced 40+ goals/match
-(pinball turnovers, free dribbles, no tackle range); the constants were
-tuned down over ~15 measured rounds (tackle commitment rates, pass
-utility shape, reception contests, shot gating, stamina drain).
-Bringing the level to ~3 goals/match is Stage-2 work, alongside live
-tactical controls. Stats are internally consistent by construction
-(goals are recorded when the ball crosses the line after the save
-roll; passes/shots/tackles accumulate at the moment of the action).
+(pinball turnovers, free dribbles, no tackle range, cross spam);
+constants were tuned over ~20 measured rounds (tackle commitment
+rates, pass-utility shape, reception contests, shot gating/placement,
+stamina drain, circulation speed, situational caps). Remaining gap to
+~3 goals/match is mostly chance *creation* frequency (attacks reach
+close-range shots too often) rather than conversion, which is now
+realistic (goals ≈ 20–30% of shots on target). Stats are
+internally consistent by construction (goals are recorded when the
+ball crosses the line after the save roll; passes/shots/tackles
+accumulate at the moment of the action).

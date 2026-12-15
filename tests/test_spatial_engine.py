@@ -108,5 +108,90 @@ class SpatialEngineTests(unittest.TestCase):
         self.assertEqual(last.kind, "fulltime")
 
 
+class Stage2Tests(unittest.TestCase):
+    def _match(self):
+        home_players, away_players = squads()
+        match = SpatialMatch(home_players, away_players, "Arsenal", "Chelsea",
+                             rng=random.Random(4), duration_minutes=20)
+        match._kickoff("home", delay=0.25)
+        return match
+
+    def test_roles_and_duties_assigned(self):
+        match = self._match()
+        roles = {a.role for a in match.teams["home"].on_pitch()}
+        self.assertTrue(roles)
+        for a in match.teams["home"].on_pitch() + match.teams["away"].on_pitch():
+            self.assertTrue(a.role)
+            self.assertIn(a.duty, ("defend", "support", "attack"))
+
+    def test_apply_tactics_live_changes(self):
+        match = self._match()
+        match.apply_tactics(
+            "home",
+            TacticsConfig(mentality=2.0, press=2.0, counter_press=2.0,
+                          focus_wing="left", mark_player_idx=9),
+            roles={"9": ["pressing_forward", "attack"]},
+            instructions={"9": {"press_more": True, "shoot_more": True},
+                          "5": {"hold_position": True}})
+        tac = match.teams["home"].tactics
+        self.assertEqual(tac.mentality, 2.0)
+        self.assertEqual(tac.focus_wing, "left")
+        self.assertEqual(tac.mark_player_idx, 9)
+        striker = match.teams["home"].agents[9]
+        self.assertEqual(striker.role, "pressing_forward")
+        self.assertTrue(striker.instructions.get("press_more"))
+        self.assertTrue(match.teams["home"].agents[5].instructions.get("hold_position"))
+
+    def test_tactics_poll_in_simulate(self):
+        applied = []
+        calls = {"n": 0}
+
+        def poll():
+            calls["n"] += 1
+            if calls["n"] == 3:
+                applied.append(True)
+                return (TacticsConfig(mentality=2.0, tempo=1.6), None, None)
+            return None
+
+        home_players, away_players = squads()
+        result = simulate_match_spatial(
+            home_players, away_players, "Arsenal", "Chelsea",
+            rng=random.Random(8), duration_minutes=12, tactics_poll=poll)
+        self.assertTrue(applied)
+        self.assertIsNotNone(result.events)
+
+
+class PresetTests(unittest.TestCase):
+    def test_preset_roundtrip(self):
+        import tempfile
+        from pathlib import Path
+
+        from tactics_presets import (TacticalPreset, delete_preset,
+                                      get_preset, load_presets, save_preset)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "TacticsPresets.json"
+            preset = TacticalPreset(
+                name="High Press Test", formation="4-2-3-1",
+                tactics={"mentality": 1.0, "press": 2.0, "counter_press": 2.0,
+                         "transition": "counter"},
+                roles={"9": ["pressing_forward", "attack"]},
+                instructions={"9": {"press_more": True}})
+            save_preset(preset, path)
+            loaded = load_presets(path)
+            self.assertIn("High Press Test", loaded)
+            got = get_preset("High Press Test", path)
+            self.assertEqual(got.formation, "4-2-3-1")
+            self.assertEqual(got.config().press, 2.0)
+            self.assertTrue(delete_preset("High Press Test", path))
+            self.assertEqual(load_presets(path), {})
+
+    def test_preset_validation_rejects_bad_formation(self):
+        from tactics_presets import TacticalPreset
+
+        bad = TacticalPreset(name="Bad", formation="9-9-9")
+        self.assertTrue(bad.validate())
+
+
 if __name__ == "__main__":
     unittest.main()

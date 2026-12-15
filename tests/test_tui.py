@@ -17,7 +17,7 @@ from tui.manager_career import (
     SeasonSummaryModal,
     TransferNegotiationModal,
 )
-from tui.match_live import MatchLiveScreen
+from tui.match_live import MatchLiveScreen, TacticsModal
 from tui.player_career import PlayerCareerScreen, PlayerCareerSetupScreen, QuickMatchScreen
 
 
@@ -158,6 +158,36 @@ class TextualPilotTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(results, [None])
             self.assertNotIsInstance(app.screen, MatchLiveScreen)
             self.assertIsNone(screen._web_server)
+
+    async def test_live_screen_tactics_modal_applies(self):
+        import queue as queue_module
+
+        from match_engine import find_squad, resolve_starting_xi
+        from tui import helpers as _h
+
+        app = FootballApp()
+        async with app.run_test(size=(140, 50)) as pilot:
+            await pilot.pause()
+            squad = find_squad(_h.mm.real_squads, "Arsenal")
+            xi = resolve_starting_xi(squad, "4-3-3")
+            screen = MatchLiveScreen("Arsenal", "Chelsea", xi, xi,
+                                     queue_module.Queue(), "4-3-3", "4-3-3")
+            app.push_screen(screen)
+            await pilot.pause()
+            self.assertIsInstance(app.screen, MatchLiveScreen)
+            screen.query_one("#ml-tactics-btn", Button).press()
+            await pilot.pause()
+            self.assertIsInstance(app.screen, TacticsModal)
+            app.screen.query_one("#tm-mentality", Select).value = 2.0
+            app.screen.query_one("#tm-press", Select).value = 2.0
+            app.screen.query_one("#tm-apply", Button).press()
+            await pilot.pause()
+            self.assertIsInstance(app.screen, MatchLiveScreen)
+            self.assertEqual(screen._current_tactics.mentality, 2.0)
+            pending = screen.take_pending_tactics()
+            self.assertIsNotNone(pending)
+            self.assertEqual(pending[0].press, 2.0)
+            self.assertIsNone(screen.take_pending_tactics())
 
     async def test_simulate_season_summary_modal(self):
         app = FootballApp()

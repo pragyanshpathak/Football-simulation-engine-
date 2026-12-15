@@ -373,7 +373,7 @@ def run_detailed_match_structured(home: str, away: str, choice_handler=None,
                                   is_final: bool = False, managed_team: str | None = None,
                                   on_event=None, engine: str = "classic",
                                   home_formation: str = "4-3-3", away_formation: str = "4-3-3",
-                                  on_snapshot=None, pace_fn=None):
+                                  on_snapshot=None, pace_fn=None, tactics_poll=None):
     """Run a detailed match engine; return DetailedMatchResult.
 
     ``engine="classic"`` is the minute-based probabilistic engine;
@@ -406,6 +406,7 @@ def run_detailed_match_structured(home: str, away: str, choice_handler=None,
             choice_callback=bridge if choice_handler is not None else None,
             decision_templates=mm.MATCH_EVENT_CHOICES,
             on_event=on_event, on_snapshot=on_snapshot, pace_fn=pace_fn,
+            tactics_poll=tactics_poll,
         )
     return simulate_match_detailed(
         home_squad, away_squad,

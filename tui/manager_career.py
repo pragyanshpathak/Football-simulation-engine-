@@ -1882,6 +1882,10 @@ class ManagerDashboardScreen(Screen):
             if live_queue is not None:
                 live_queue.put(("tick", snap))
 
+        def _tactics_poll():
+            screen = getattr(self, "_live_screen", None)
+            return screen.take_pending_tactics() if screen is not None else None
+
         return await asyncio.to_thread(
             helpers.run_detailed_match_structured,
             fixture["home"],
@@ -1895,6 +1899,7 @@ class ManagerDashboardScreen(Screen):
             away_formation=away_formation,
             on_snapshot=_on_snapshot if live_queue is not None else None,
             pace_fn=_pace if live_queue is not None else None,
+            tactics_poll=_tactics_poll if live_queue is not None else None,
         )
 
     def _ask_match_choice(self, event: dict[str, Any]) -> int | None:

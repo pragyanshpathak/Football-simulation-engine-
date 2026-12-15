@@ -21,6 +21,9 @@ FORMATIONS = [
     "4-4-2",
     "4-2-3-1",
     "3-5-2",
+    "3-4-3",
+    "4-1-4-1",
+    "5-3-2",
 ]
 
 # Formation slots as (position code -> [(x, y), ...]).
@@ -95,6 +98,36 @@ POSITIONS = {
         "LM": [(8, HEIGHT-15)],
         "CM": [(WIDTH//2-10, HEIGHT-15), (WIDTH//2, HEIGHT-15), (WIDTH//2+10, HEIGHT-15)],
         "RM": [(WIDTH-9, HEIGHT-15)],
+        "ST": [(WIDTH//2-8, HEIGHT-22), (WIDTH//2+8, HEIGHT-22)],
+    },
+    "3-4-3": {
+        "GK": [(WIDTH//2, HEIGHT-3)],
+        "CB": [(WIDTH//2-12, HEIGHT-8), (WIDTH//2, HEIGHT-8), (WIDTH//2+12, HEIGHT-8)],
+        "LM": [(8, HEIGHT-15)],
+        "CM": [(WIDTH//2-7, HEIGHT-14), (WIDTH//2+7, HEIGHT-14)],
+        "RM": [(WIDTH-9, HEIGHT-15)],
+        "LW": [(12, HEIGHT-21)],
+        "ST": [(WIDTH//2, HEIGHT-22)],
+        "RW": [(WIDTH-13, HEIGHT-21)],
+    },
+    "4-1-4-1": {
+        "GK": [(WIDTH//2, HEIGHT-3)],
+        "CB": [(WIDTH//2-10, HEIGHT-8), (WIDTH//2+10, HEIGHT-8)],
+        "LB": [(8, HEIGHT-8)],
+        "RB": [(WIDTH-9, HEIGHT-8)],
+        "CDM": [(WIDTH//2, HEIGHT-13)],
+        "LM": [(12, HEIGHT-18)],
+        "CM": [(WIDTH//2-9, HEIGHT-16), (WIDTH//2+9, HEIGHT-16)],
+        "RM": [(WIDTH-13, HEIGHT-18)],
+        "ST": [(WIDTH//2, HEIGHT-22)],
+    },
+    "5-3-2": {
+        "GK": [(WIDTH//2, HEIGHT-3)],
+        "CB": [(WIDTH//2-13, HEIGHT-8), (WIDTH//2, HEIGHT-7), (WIDTH//2+13, HEIGHT-8)],
+        "LB": [(6, HEIGHT-12)],
+        "RB": [(WIDTH-7, HEIGHT-12)],
+        "CDM": [(WIDTH//2, HEIGHT-14)],
+        "CM": [(WIDTH//2-11, HEIGHT-17), (WIDTH//2+11, HEIGHT-17)],
         "ST": [(WIDTH//2-8, HEIGHT-22), (WIDTH//2+8, HEIGHT-22)],
     },
 }
