@@ -66,8 +66,10 @@ class AuctionRoomScreen(Screen):
                     else:
                         yield Select([("No human managers", "")], value="",
                                      id="ar-manager-select", allow_blank=True)
-                    yield Input("", placeholder="Bid in € millions, e.g. 35", id="ar-bid-amount")
-                    yield Button("Bid", variant="success", id="ar-bid-btn")
+                    yield Input("", placeholder="Bid in € millions, e.g. 35  (Enter = place bid)",
+                                id="ar-bid-amount")
+                with Horizontal(classes="toolbar"):
+                    yield Button("Place Bid €M", variant="success", id="ar-bid-btn")
                     yield Button("Pass", id="ar-pass-btn")
                     yield Button("Withdraw", variant="error", id="ar-withdraw-btn")
             with Horizontal(classes="toolbar"):
@@ -161,6 +163,29 @@ class AuctionRoomScreen(Screen):
             self.notify("Enter a bid amount in € millions, e.g. 35 or 35.5", severity="error")
             return None
 
+    def _submit_bid(self) -> None:
+        """Place a bid for the chosen manager (Bid button or Enter key)."""
+        e = self.engine
+        manager_id = self._chosen_manager()
+        amount = self._parse_amount()
+        if manager_id is None or amount is None:
+            return
+        lot = e.current_lot
+        if lot is not None and lot.status == "awaiting_first_bid":
+            e.place_first_bid(manager_id, amount)
+        else:
+            e.place_bid(manager_id, amount)
+        self.query_one("#ar-bid-amount", Input).value = ""
+        self._process_ai()
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        if event.input.id == "ar-bid-amount":
+            try:
+                self._submit_bid()
+            except AuctionError as exc:
+                self.notify(str(exc), severity="error")
+            self._refresh()
+
     def on_button_pressed(self, event: Button.Pressed) -> None:
         e = self.engine
         bid_id = event.button.id
@@ -171,17 +196,7 @@ class AuctionRoomScreen(Screen):
                 e.start_next_lot()
                 self._process_ai()
             elif bid_id == "ar-bid-btn":
-                manager_id = self._chosen_manager()
-                amount = self._parse_amount()
-                if manager_id is None or amount is None:
-                    return
-                lot = e.current_lot
-                if lot is not None and lot.status == "awaiting_first_bid":
-                    e.place_first_bid(manager_id, amount)
-                else:
-                    e.place_bid(manager_id, amount)
-                self.query_one("#ar-bid-amount", Input).value = ""
-                self._process_ai()
+                self._submit_bid()
             elif bid_id == "ar-pass-btn":
                 manager_id = self._chosen_manager()
                 if manager_id is None:

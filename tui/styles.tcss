@@ -243,6 +243,16 @@ Input, Select {
     text-style: bold;
 }
 
+#ar-manager-select {
+    width: 34;
+    min-width: 24;
+}
+
+#ar-bid-amount {
+    width: 36;
+    min-width: 24;
+}
+
 .auction-cover {
     height: auto;
     padding: 2 2;

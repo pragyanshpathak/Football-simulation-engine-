@@ -53,13 +53,14 @@ class AuctionPilotTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn(lot.player.name, player_text)
             self.assertIn(f"OVR {lot.player.rating}", player_text)
 
-            # First bidder makes a custom €5M first bid (chooser preselected).
+            # First bidder makes a custom €5M first bid by pressing Enter in
+            # the amount box (the visible way to submit a bid locally).
             room.query_one("#ar-manager-select", Select).value = first_bidder
-            room.query_one("#ar-bid-amount", Input).value = "5"
+            amount_input = room.query_one("#ar-bid-amount", Input)
+            amount_input.value = "5"
+            amount_input.focus()
             await pilot.pause()
-            # press() posts the button message directly; coordinate clicks
-            # can miss widgets below the scroll fold in VerticalScroll.
-            room.query_one("#ar-bid-btn", Button).press()
+            await pilot.press("enter")
             await pilot.pause()
             self.assertEqual(lot.status, "active")
             self.assertEqual(lot.current_bid_eur, 5_000_000)
