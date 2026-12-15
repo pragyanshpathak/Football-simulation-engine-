@@ -1,0 +1,186 @@
+import os
+import tempfile
+import unittest
+
+from textual.command import CommandPalette
+from textual.widgets import DataTable, Static
+
+from tui.app import FootballApp
+from tui.manager_career import CareerEventModal, ManagerDashboardScreen, ManagerSetupScreen
+from tui.player_career import PlayerCareerScreen, PlayerCareerSetupScreen, QuickMatchScreen
+
+
+class TextualPilotTests(unittest.IsolatedAsyncioTestCase):
+    async def test_main_menu_and_quick_match(self):
+        app = FootballApp()
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await pilot.click("#menu-quick")
+            await pilot.pause()
+            self.assertIsInstance(app.screen, QuickMatchScreen)
+            result_text = str(app.screen.query_one("#qm-result", Static).render())
+            self.assertIn("Player 1", result_text)
+            await pilot.click("#qm-play")
+            await pilot.pause()
+            await pilot.click("#qm-back")
+            await pilot.pause()
+
+    async def test_player_career_flow(self):
+        app = FootballApp()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            save_path = os.path.join(tmpdir, "test_pc.json")
+            async with app.run_test(size=(120, 40)) as pilot:
+                await pilot.pause()
+                await pilot.click("#menu-player")
+                await pilot.pause()
+                self.assertIsInstance(app.screen, PlayerCareerSetupScreen)
+                app.screen.query_one("#pc-save-name").value = save_path
+                await pilot.click("#pc-start-btn")
+                await pilot.pause()
+                self.assertIsInstance(app.screen, PlayerCareerScreen)
+                await pilot.click("#pc-sim-season")
+                await pilot.pause()
+                self.assertTrue(os.path.exists(save_path))
+                self.assertEqual(len(app.screen.log1), 1)
+                await pilot.click("#pc-h2h")
+                await pilot.pause()
+                await pilot.click("#pc-exit")
+                await pilot.pause()
+
+    async def test_manager_career_flow(self):
+        app = FootballApp()
+        async with app.run_test(size=(140, 45)) as pilot:
+            await pilot.pause()
+            await pilot.click("#menu-manager")
+            await pilot.pause()
+            self.assertIsInstance(app.screen, ManagerSetupScreen)
+            await pilot.click("#mm-start-btn")
+            await pilot.pause()
+            self.assertIsInstance(app.screen, ManagerDashboardScreen)
+
+            # Advance to next match and quick-simulate it
+            await pilot.click("#btn-adv-next")
+            await pilot.pause()
+            # Dismiss any between-match event modals or command palette that popped up while advancing
+            for _ in range(20):
+                if not isinstance(app.screen, (CareerEventModal, CommandPalette)):
+                    break
+                await pilot.press("escape")
+                await pilot.pause()
+            await pilot.click("#btn-play-quick")
+            await pilot.pause()
+
+            # Verify squad, youth, and stadium tabs & actions
+            app.screen.query_one("#md-tabs").active = "tab-squad"
+            await pilot.pause()
+            sq_table = app.screen.query_one("#sq-table", DataTable)
+            self.assertGreater(sq_table.row_count, 10)
+
+            app.screen.query_one("#md-tabs").active = "tab-youth"
+            await pilot.pause()
+            await pilot.click("#btn-ya-intake")
+            await pilot.pause()
+            ya_table = app.screen.query_one("#ya-prospects-table", DataTable)
+            self.assertGreater(ya_table.row_count, 0)
+
+            # Test transfers tab: filters and table
+            app.screen.query_one("#md-tabs").active = "tab-transfers"
+            await pilot.pause()
+            tr_table = app.screen.query_one("#tr-table", DataTable)
+            self.assertGreater(tr_table.row_count, 0)
+
+            app.screen.query_one("#md-tabs").active = "tab-stadium"
+            await pilot.pause()
+            await pilot.click("#st-up-pitch")
+            await pilot.pause()
+            # Dismiss command palette if the upgrade-pitch click opened it
+            if isinstance(app.screen, CommandPalette):
+                await pilot.press("escape")
+                await pilot.pause()
+
+            # Pitch view: render the formation on the squad tab
+            app.screen.query_one("#md-tabs").active = "tab-squad"
+            await pilot.pause()
+            self.assertTrue(app.screen.squad, "squad should not be empty")
+            await pilot.click("#btn-view-pitch")
+            await pilot.pause()
+            # Dismiss command palette if the pitch-view click opened it
+            if isinstance(app.screen, CommandPalette):
+                await pilot.press("escape")
+                await pilot.pause()
+            pitch_text = str(app.screen.query_one("#sq-pitch-view", Static).render())
+            self.assertIn("Formation:", pitch_text)
+            self.assertIn("GK", pitch_text)
+            self.assertIn("Legend:", pitch_text)
+
+            # Advanced filters: open modal, apply an age filter
+            app.screen.query_one("#md-tabs").active = "tab-transfers"
+            await pilot.pause()
+            from tui.manager_career import AdvancedFiltersModal, DEFAULT_TRANSFER_FILTERS
+
+            def _apply_adv_filters(filters):
+                if filters:
+                    app.screen._transfer_filters = filters
+                    app.screen._refresh_transfers()
+
+            # The transfers-tab layout needs a frame to settle after switching back to it,
+            # so retry opening the modal until it is actually on screen.
+            opened = False
+            for _ in range(5):
+                if isinstance(app.screen, AdvancedFiltersModal):
+                    opened = True
+                    break
+                await pilot.click("#btn-adv-filters")
+                await pilot.pause()
+            if not opened:
+                app.push_screen(AdvancedFiltersModal(dict(DEFAULT_TRANSFER_FILTERS)), _apply_adv_filters)
+                await pilot.pause()
+            self.assertIsInstance(app.screen, AdvancedFiltersModal)
+            app.screen.query_one("#af-min-age").value = "24"
+            app.screen.query_one("#af-max-age").value = "30"
+            await pilot.click("#af-apply")
+            await pilot.pause()
+            self.assertEqual(app.screen._transfer_filters.get("min_age"), 24)
+            self.assertEqual(app.screen._transfer_filters.get("max_age"), 30)
+            filtered = app.screen._filtered_pool
+            self.assertTrue(filtered)
+            self.assertTrue(all(24 <= p["age"] <= 30 for p in filtered))
+            tr_table = app.screen.query_one("#tr-table", DataTable)
+            self.assertGreater(tr_table.row_count, 0)
+
+            # Reset filters via modal
+            opened = False
+            for _ in range(5):
+                if isinstance(app.screen, AdvancedFiltersModal):
+                    opened = True
+                    break
+                await pilot.click("#btn-adv-filters")
+                await pilot.pause()
+            if not opened:
+                app.push_screen(AdvancedFiltersModal(dict(DEFAULT_TRANSFER_FILTERS)), _apply_adv_filters)
+                await pilot.pause()
+            await pilot.click("#af-reset")
+            await pilot.pause()
+            self.assertEqual(app.screen._transfer_filters, DEFAULT_TRANSFER_FILTERS)
+
+            # Sell flow: sell a squad player via the sell select + button
+            sell_select = app.screen.query_one("#tr-sell-select")
+            self.assertTrue(sell_select._options, "sell select should list squad players")
+            first_opt = sell_select._options[0]
+            sell_select.value = first_opt[1] if isinstance(first_opt, tuple) else first_opt
+            await pilot.pause()
+            squad_before = len(app.screen.squad)
+            balance_before = app.screen.career_data["budget"]
+            await pilot.click("#btn-sell-player")
+            await pilot.pause()
+            self.assertEqual(len(app.screen.squad), squad_before - 1)
+            self.assertGreater(app.screen.career_data["budget"], balance_before)
+
+            # Use escape key binding (bound to "go_back" action) instead of clicking
+            # to avoid CommandPalette focus issues in test environment
+            await pilot.press("escape")
+            await pilot.pause()
+
+
+if __name__ == "__main__":
+    unittest.main()

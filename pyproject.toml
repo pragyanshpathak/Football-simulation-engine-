@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fifa-69"
+version = "3.0.0"
+description = "Terminal-based football simulation with Player Career Mode and Manager Career Mode 3.0."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "textual>=8.0.0",
+]
+
+# Flat-layout project: top-level game modules plus the `tui` package.
+# The modules are normally run directly (e.g. `python football.py`),
+# these entries only declare them so the project is installable
+# (`pip install -e .`) and discoverable by tooling.
+[tool.setuptools]
+py-modules = [
+    "football",
+    "manager_mode_career_3",
+    "real_squads",
+    "stadiums",
+    "stadium_components",
+    "colors",
+    "career_calendar",
+    "host",
+    "join",
+    "tui_app",
+    "stage1_manager_patch",
+]
+packages = ["tui"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
