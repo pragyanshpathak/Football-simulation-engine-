@@ -10,6 +10,7 @@ from tui.manager_career import (
     CareerEventModal,
     ManagerDashboardScreen,
     ManagerSetupScreen,
+    EditTeamModal,
     MatchDecisionModal,
     MatchPreviewModal,
     MatchReportModal,
@@ -163,6 +164,40 @@ class TextualPilotTests(unittest.IsolatedAsyncioTestCase):
             dash.query_one("#ts-comp-select", Select).value = "Premier League"
             await pilot.pause()
             self.assertGreater(league_table.row_count, 0)
+
+    async def test_edit_team_modal_places_player_in_slot(self):
+        app = FootballApp()
+        async with app.run_test(size=(140, 50)) as pilot:
+            await pilot.pause()
+            await pilot.click("#menu-manager")
+            await pilot.pause()
+            await pilot.click("#mm-start-btn")
+            await pilot.pause()
+            self.assertIsInstance(app.screen, ManagerDashboardScreen)
+            dash = app.screen
+            dash.query_one("#md-tabs").active = "tab-squad"
+            await pilot.pause()
+            self.assertTrue(dash.squad)
+            bench = next((p for p in dash.squad if not p.get("is_starting")), None)
+            self.assertIsNotNone(bench, "expected a bench player in the starting squad")
+
+            dash.query_one("#btn-edit-team", Button).press()
+            await pilot.pause()
+            await pilot.pause()
+            self.assertIsInstance(app.screen, EditTeamModal)
+            # 4-3-3 slot order: GK CB CB LB RB CM CM CM LW ST RW -> LW is index 8.
+            app.screen.query_one("#te-slot-8", Select).value = bench["name"]
+            await pilot.pause()
+            pitch_text = str(app.screen.query_one("#te-pitch", Static).render())
+            self.assertIn(bench["name"], pitch_text)
+
+            app.screen.query_one("#te-save", Button).press()
+            await pilot.pause()
+            await pilot.pause()
+            self.assertIsInstance(app.screen, ManagerDashboardScreen)
+            moved = next(p for p in dash.squad if p["name"] == bench["name"])
+            self.assertTrue(moved.get("is_starting"))
+            self.assertEqual(moved.get("formation_position"), "LW")
 
     async def test_player_career_flow(self):
         app = FootballApp()

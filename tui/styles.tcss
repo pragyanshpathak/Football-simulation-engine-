@@ -291,7 +291,7 @@ Input, Select {
 .au-setting-input-sm { width: 9; }
 
 /* Squad Pitch View */
-#sq-pitch-view, #ap-pitch {
+#sq-pitch-view, #ap-pitch, .pitch-static {
     width: 86;
     max-width: 100%;
     height: auto;

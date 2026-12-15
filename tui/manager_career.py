@@ -29,6 +29,7 @@ import manager_mode_career_3 as mm
 from match_engine import find_squad, predict_match, resolve_starting_xi
 from stadium import stadiums as st
 from tui import helpers, season_sim
+from tui.pitch_view import FORMATIONS, formation_slots, render_pitch_text
 
 
 DEFAULT_TRANSFER_FILTERS: dict[str, Any] = {
@@ -209,6 +210,152 @@ class ManagerSetupScreen(Screen):
 def _prob_bar(pct: float, width: int = 18) -> str:
     filled = int(round(pct * width))
     return "█" * filled + "░" * (width - filled)
+
+
+class EditTeamModal(ModalScreen[dict[str, Any] | None]):
+    """Manual starting-XI editor: pick any squad player for each formation
+    slot (e.g. your star striker on the wing, your poacher in the middle),
+    with a live pitch preview. Dismisses with
+    {"formation": str, "xi": [[slot, player_name], ...]} or None."""
+
+    BINDINGS = [("escape", "cancel", "Cancel")]
+
+    def __init__(self, squad: list[dict[str, Any]], formation: str = "4-3-3") -> None:
+        super().__init__()
+        self.squad = squad
+        self.formation = formation
+        self._options = [
+            (f"{p['name']} • {p['rating']} {p['position']}", p["name"])
+            for p in sorted(squad, key=lambda p: -p.get("rating", 0))
+        ]
+
+    def compose(self) -> ComposeResult:
+        with Vertical(classes="modal-overlay"):
+            with VerticalScroll(classes="modal-dialog", id="te-dialog"):
+                yield Label("✏️ EDIT TEAM — Starting XI", classes="modal-title")
+                yield Static(
+                    "Pick any player for each slot — e.g. your best striker on the wing "
+                    "and your poacher in the middle. Players you leave out start on the bench.",
+                    classes="muted-text")
+                with Horizontal(classes="toolbar"):
+                    yield Label("Formation:")
+                    yield Select([(f, f) for f in FORMATIONS], value=self.formation,
+                                 id="te-formation", allow_blank=False)
+                for i in range(11):
+                    with Horizontal(id=f"te-row-{i}", classes="toolbar"):
+                        yield Label(f"Slot {i + 1}:", id=f"te-label-{i}")
+                        yield Select([], id=f"te-slot-{i}", allow_blank=True)
+                yield Static("", id="te-pitch", classes="pitch-static")
+                yield Static("", id="te-error", classes="error-text")
+                with Horizontal(classes="toolbar"):
+                    yield Button("Save Starting XI", variant="success", id="te-save")
+                    yield Button("Auto-Pick Best XI", id="te-auto")
+                    yield Button("Cancel", id="te-cancel")
+
+    def on_mount(self) -> None:
+        self._apply_defaults(self.formation)
+        self._refresh_preview()
+
+    def _visible_slots(self, formation: str) -> list[str]:
+        return formation_slots(formation)[: min(11, len(self.squad))]
+
+    def _apply_defaults(self, formation: str) -> None:
+        slots = self._visible_slots(formation)
+        if formation == self.formation:
+            # Current XI from squad flags, in slot order.
+            chosen: dict[str, list[str]] = {}
+            for p in self.squad:
+                if p.get("is_starting") and p.get("formation_position"):
+                    chosen.setdefault(p["formation_position"], []).append(p["name"])
+            defaults = []
+            counters: dict[str, int] = {}
+            for slot in slots:
+                names = chosen.get(slot, [])
+                idx = counters.get(slot, 0)
+                counters[slot] = idx + 1
+                defaults.append(names[idx] if idx < len(names) else None)
+            if any(v is None for v in defaults):
+                auto = [p["name"] for p in resolve_starting_xi(self.squad, formation)]
+                defaults = [d if d is not None else (auto[i] if i < len(auto) else None)
+                            for i, d in enumerate(defaults)]
+        else:
+            defaults = [p["name"] for p in resolve_starting_xi(self.squad, formation)]
+        for i in range(11):
+            row = self.query_one(f"#te-row-{i}", Horizontal)
+            if i < len(slots):
+                row.styles.display = "block"
+                self.query_one(f"#te-label-{i}", Label).update(f"{slots[i]}:")
+                sel = self.query_one(f"#te-slot-{i}", Select)
+                sel.set_options(self._options)
+                value = defaults[i] if i < len(defaults) else None
+                sel.value = value if value else Select.BLANK
+            else:
+                row.styles.display = "none"
+
+    def _chosen_pairs(self) -> list[tuple[str, str]]:
+        formation = str(self.query_one("#te-formation", Select).value or self.formation)
+        slots = self._visible_slots(formation)
+        pairs = []
+        for i, slot in enumerate(slots):
+            value = self.query_one(f"#te-slot-{i}", Select).value
+            if value is Select.BLANK or not value:
+                continue
+            pairs.append((slot, str(value)))
+        return pairs
+
+    def _refresh_preview(self) -> None:
+        formation = str(self.query_one("#te-formation", Select).value or self.formation)
+        by_name = {p["name"]: p for p in self.squad}
+        preview = []
+        for slot, name in self._chosen_pairs():
+            player = by_name.get(name)
+            if player is not None:
+                preview.append({**player, "is_starting": True, "formation_position": slot})
+        self.query_one("#te-pitch", Static).update(render_pitch_text(preview, formation))
+
+    def on_select_changed(self, event: Select.Changed) -> None:
+        if event.select.id == "te-formation":
+            self._apply_defaults(str(event.value))
+        self._refresh_preview()
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        bid = event.button.id
+        if bid == "te-cancel":
+            self.dismiss(None)
+            return
+        formation = str(self.query_one("#te-formation", Select).value or self.formation)
+        if bid == "te-auto":
+            self._apply_defaults(formation) if formation == self.formation else None
+            # Force fresh auto defaults for the selected formation.
+            auto = [p["name"] for p in resolve_starting_xi(self.squad, formation)]
+            slots = self._visible_slots(formation)
+            for i in range(11):
+                if i < len(slots):
+                    sel = self.query_one(f"#te-slot-{i}", Select)
+                    sel.value = auto[i] if i < len(auto) else Select.BLANK
+            self._refresh_preview()
+            return
+        # Save with validation shown inside the modal.
+        pairs = self._chosen_pairs()
+        names = [name for _slot, name in pairs]
+        error_el = self.query_one("#te-error", Static)
+        slots = self._visible_slots(formation)
+        if len(pairs) != len(slots):
+            error_el.update(f"Pick a player for every slot ({len(slots)} needed, {len(pairs)} chosen).")
+            return
+        if len(set(names)) != len(names):
+            error_el.update("The same player is picked twice — each player can only play in one slot.")
+            return
+        if slots and any(p.get("position") == "GK" for p in self.squad):
+            gk_name = pairs[0][1]
+            gk = next((p for p in self.squad if p["name"] == gk_name), None)
+            if gk is None or gk.get("position") != "GK":
+                error_el.update("The first slot is goalkeeper — pick your GK there.")
+                return
+        self.dismiss({"formation": formation, "xi": [[slot, name] for slot, name in pairs]})
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
 
 
 class MatchPreviewModal(ModalScreen[str | None]):
@@ -1056,6 +1203,7 @@ class ManagerDashboardScreen(Screen):
                         allow_blank=False,
                     )
                     yield Button("Auto-Pick Best XI", variant="primary", id="btn-auto-xi")
+                    yield Button("✏️ Edit Team (Starting XI)", variant="success", id="btn-edit-team")
                     yield Button("View Pitch", variant="primary", id="btn-view-pitch")
                 with Horizontal(classes="toolbar"):
                     yield Select([], id="sq-out-select", prompt="Starting XI OUT")
@@ -1626,6 +1774,25 @@ class ManagerDashboardScreen(Screen):
         res = helpers.career_resolve_fixture(self.state, fixture, detailed=False)
         self._finish_matchday(fixture, res, detailed=False)
 
+    def _apply_edited_xi(self, result: dict[str, Any] | None) -> None:
+        if not result:
+            return
+        formation = str(result["formation"])
+        slot_by_name = {name: slot for slot, name in result["xi"]}
+        self.formation = formation
+        for player in self.squad:
+            slot = slot_by_name.get(player["name"])
+            if slot:
+                player["is_starting"] = True
+                player["formation_position"] = slot
+            else:
+                player["is_starting"] = False
+                player["formation_position"] = None
+        self._refresh_header()
+        self._refresh_squad()
+        self.notify(f"Starting XI saved in {formation} — see Squad Hub / View Pitch.",
+                    severity="information")
+
     def _show_match_preview(self, fixture: dict[str, Any]) -> None:
         """Show win probabilities + both XIs before a detailed match."""
         try:
@@ -1806,6 +1973,8 @@ class ManagerDashboardScreen(Screen):
             mm.initialize_formation(self.squad, self.formation, user_control=False)
             self._refresh_squad()
             self.notify("Auto-picked best Starting XI.", severity="information")
+        elif bid == "btn-edit-team":
+            self.app.push_screen(EditTeamModal(self.squad, self.formation), self._apply_edited_xi)
         elif bid == "btn-swap-xi":
             out_name = self.query_one("#sq-out-select", Select).value
             in_name = self.query_one("#sq-in-select", Select).value
