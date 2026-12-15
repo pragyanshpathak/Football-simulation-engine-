@@ -1,3 +1,8 @@
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 from football import Player, join_game, delay_print, simulate_season, show_rivalry, discover_hosts, auto_save_log
 import pickle
 

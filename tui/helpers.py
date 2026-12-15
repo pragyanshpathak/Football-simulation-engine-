@@ -17,8 +17,8 @@ from typing import Any
 
 import football as fb
 import manager_mode_career_3 as mm
-import stadiums as st
-from stadium_components import Lighting, Roof, Scoreboard, Stand
+from stadium import stadiums as st
+from stadium.stadium_components import Lighting, Roof, Scoreboard, Stand
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 

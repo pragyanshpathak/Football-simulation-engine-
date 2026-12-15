@@ -12,23 +12,18 @@ dependencies = [
     "textual>=8.0.0",
 ]
 
-# Flat-layout project: top-level game modules plus the `tui` package.
-# The modules are normally run directly (e.g. `python football.py`),
-# these entries only declare them so the project is installable
-# (`pip install -e .`) and discoverable by tooling.
+# Flat-layout project: root entry-point modules plus packages
+# (`tui`, `auction`, `stadium`, `game_data`). The modules are normally
+# run directly (e.g. `python football.py`), these entries only declare
+# them so the project is installable (`pip install -e .`) and
+# discoverable by tooling.
 [tool.setuptools]
 py-modules = [
     "football",
     "manager_mode_career_3",
-    "real_squads",
-    "stadiums",
-    "stadium_components",
-    "colors",
-    "host",
-    "join",
     "tui_app",
 ]
-packages = ["tui", "auction"]
+packages = ["tui", "auction", "auction.net", "auction.web", "stadium", "game_data"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

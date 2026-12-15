@@ -2,15 +2,15 @@
 GAME_VERSION = "3.0.0"  # Game version for save metadata
 
 import random
-from real_squads import real_squads
+from game_data.real_squads import real_squads
 import time
 import json
 import os
 from datetime import datetime
 import copy # Added for deep copy functionality
 import string
-from colors import Colors
-from stadiums import view_stadium
+from stadium.colors import Colors
+from stadium.stadiums import view_stadium
 import hashlib
 
 

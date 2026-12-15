@@ -8,13 +8,13 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 class SmokeTests(unittest.TestCase):
     def test_all_primary_modules_compile(self):
         modules = [
-            "colors.py",
-            "stadium_components.py",
-            "stadiums.py",
+            "stadium/colors.py",
+            "stadium/stadium_components.py",
+            "stadium/stadiums.py",
             "football.py",
             "manager_mode_career_3.py",
-            "host.py",
-            "join.py",
+            "legacy/host.py",
+            "legacy/join.py",
         ]
         for mod in modules:
             with self.subTest(module=mod):
@@ -36,7 +36,7 @@ class SmokeTests(unittest.TestCase):
         self.assertGreaterEqual(assists, 0)
 
     def test_stadium_persistence_and_team_normalization(self):
-        import stadiums
+        from stadium import stadiums
         import manager_mode_career_3 as mm
 
         self.assertIn("Man Utd", stadiums.stadiums)

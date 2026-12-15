@@ -42,7 +42,7 @@ def small_squads():
 
 class PoolBuildTests(unittest.TestCase):
     def test_pool_from_real_squads_matches_database(self):
-        from real_squads import real_squads
+        from game_data.real_squads import real_squads
 
         pool = build_pool(AuctionSettings())
         expected = sum(len(s) for clubs in real_squads.values() for s in clubs.values())

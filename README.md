@@ -101,8 +101,8 @@ server-side state; the desktop app can also load online autosaves
 ### Legacy Player Career LAN
 
 ```bash
-python host.py   # host machine
-python join.py   # joining machine (same local network)
+python legacy/host.py   # host machine
+python legacy/join.py   # joining machine (same local network)
 ```
 
 > Note: these legacy standalone scripts predate the auction online mode;
@@ -120,11 +120,10 @@ python join.py   # joining machine (same local network)
 | `auction/net/` | Authoritative online server (`server.py`), wire protocol/snapshots (`protocol.py`), client (`client.py`) |
 | `auction/web/` | Browser version: stdlib HTTP bridge (`server.py`) + single-page frontend (`static/index.html`) |
 | `manager_mode_career_3.py` | Manager Career Mode 3.0 engine |
-| `real_squads.py` | Club and player database across leagues |
-| `stadiums.py` | Stadium visuals, upgrades, and customization |
-| `stadium_components.py` | Modular `Stand`, `Roof`, `Lighting`, and `Scoreboard` classes |
-| `colors.py` | ANSI terminal color constants |
-| `host.py` / `join.py` | Standalone LAN multiplayer entrypoints |
+| `game_data/real_squads.py` | Club and player database across leagues (Python data module) |
+| `stadium/` | Stadium visuals/upgrades (`stadiums.py`), components (`stadium_components.py`), ANSI `colors.py` |
+| `legacy/host.py` / `legacy/join.py` | Legacy standalone LAN entrypoints (unmaintained, see note above) |
+| `docs/ARCHITECTURE.md` | Module map and layering notes |
 | `assets/` | Game logo and icon assets |
 | `tests/` | Smoke tests, Textual pilot tests, and auction tests (pool/engine/AI/trading/tournament/save/network/web) |
 

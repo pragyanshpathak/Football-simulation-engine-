@@ -11,7 +11,7 @@ This module improves upon the basic stadium system by adding:
 • Cleaner helper functions and a small self‑demo in the `__main__` block.
 
 Drop this file into your project and import the functions you need:
->>> from stadiums import view_stadium, display_stadium_visual, stadiums
+>>> from stadium.stadiums import view_stadium, display_stadium_visual, stadiums
 
 The module is still fully ANSI‑only – no third‑party libraries required.
 """
@@ -19,8 +19,8 @@ The module is still fully ANSI‑only – no third‑party libraries required.
 
 import random
 from typing import Dict, Tuple, Optional
-from colors import Colors
-from stadium_components import Stand, Roof, Lighting, Scoreboard
+from stadium.colors import Colors
+from stadium.stadium_components import Stand, Roof, Lighting, Scoreboard
 
 
 # -----------------------------------------------------------

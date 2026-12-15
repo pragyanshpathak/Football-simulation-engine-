@@ -26,7 +26,7 @@ from textual.widgets import (
 )
 
 import manager_mode_career_3 as mm
-import stadiums as st
+from stadium import stadiums as st
 from tui import helpers, season_sim
 
 

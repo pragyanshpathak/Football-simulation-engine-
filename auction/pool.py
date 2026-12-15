@@ -25,7 +25,7 @@ from auction.models import (
 def build_pool(settings: AuctionSettings | None = None, squads=None) -> "PlayerPool":
     """Build a pool from real_squads (or an injected squads dict for tests)."""
     if squads is None:
-        from real_squads import real_squads as squads
+        from game_data.real_squads import real_squads as squads
     # Local import: manager_mode_career_3 is the project's existing value
     # calculator; importing it at module load would also pull the CLI game.
     import manager_mode_career_3 as mm
