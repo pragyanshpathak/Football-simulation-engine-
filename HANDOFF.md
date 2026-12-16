@@ -235,15 +235,16 @@ A compactness commit (MID/DEF defensive pushes) follows this update.
 
 1. **Defensive realism & chance creation** — compactness between lines
    (first step done: MID/DEF defensive pushes tightened, see §7 update;
-   reactive through-ball lane screening then tried and reverted as
-   neutral on a paired n=100 — see `docs/VALIDATION.md` "Second-man
-   screening experiment"; next candidate is *pre-positioned* screening
-   before the pass), line behaviour vs through balls; validate with
-   checkpointed ≥300-match runs (target ≈26 shots, ≈35% on target,
-   ≈2–3 goals per even match) *without* caps. Then re-run
-   `validate_engine.py all 600` + attrs/tactics phases. Also quantify
-   formation-level creation variance (one 4-2-3-1 seed produced zero
-   shots in 25 min — uninvestigated).
+   both reactive *and* pre-positioned through-ball lane screening were
+   then tried and reverted as neutral on paired n=100 runs —
+   through balls are only ~1.1 attempts/match, so lane screening cannot
+   move aggregates; see `docs/VALIDATION.md`), line behaviour vs
+   through balls; validate with checkpointed ≥300-match runs
+   (target ≈26 shots, ≈35% on target, ≈2–3 goals per even match)
+   *without* caps. Then re-run `validate_engine.py all 600` +
+   attrs/tactics phases. Also quantify formation-level creation
+   variance (one 4-2-3-1 seed produced zero shots in 25 min —
+   uninvestigated).
 2. **Complete tactical editing UI** — per-player role/duty/instruction
    editors and preset picker in the TUI (engine, presets storage and
    live-apply already exist); formation selection already includes

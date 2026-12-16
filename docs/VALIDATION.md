@@ -200,6 +200,52 @@ Records: `validation/match_records_pre_fix_130.jsonl` (n=130),
 labelled by this addendum), `validation/summary.json` regenerates from
 whichever JSONL is current via `tools/validate_engine.py`.
 
+## Pre-positioned through-ball screen experiment (reverted)
+
+Design (approved): one eligible midfielder (defensive-duty MID roles
+first, then CDM, then other MID; excluding pressers, CB/zonal markers
+and `hold_position`) pre-positions toward the carrier→receiver lane
+*before* a through ball is played, only when a receiver is beyond the
+second-last defender and ≥8m ahead of the carrier. Displacement from
+his zonal target clamped (3m/6m/9m compared in positioning tests;
+**6m selected**: 3m barely engages the lane, 9m reaches it but
+abandons the zone ~7m; 6m moves most of the way while keeping shape).
+Hysteresis by (carrier, receiver) prevents screener flicker. No
+changes to through-ball creation, passing/interception probabilities
+or radii, directness, recovery, compactness, shooting, finishing,
+goalkeeping, stamina or strength. Behaviour-neutral through-ball
+counters (`through_att/comp/int`) were added to team stats/harness.
+
+Paired identical-seed comparison vs the V2 baseline
+(`validation/screening_baseline_v2_100.jsonl`, n=100):
+
+| Metric | V2 baseline | Pre-positioned screen |
+|---|---:|---:|
+| Goals/match | 8.06 | 8.09 |
+| Shots/match | 46.6 | 46.7 |
+| xG/match | 9.65 | 9.69 |
+| On-target % | 71.2 | 71.4 |
+| Conversion % | 17.3 | 17.3 |
+| Pass completion % | 78.8 | 78.8 |
+| Corners/match | 2.47 | 2.46 |
+| Fouls/match | 10.99 | 10.99 |
+| Saves/match | 25.1 | 25.3 |
+| Matches ≥10 goals | 31 | 32 |
+
+96/100 matches had identical goal totals (1 lower, 3 higher); no
+archetype or formation subgroup moved materially. Through balls are
+rare (**1.1 attempts/match**, 78.2% completion, 18.2% intercepted in
+the screening run — the baseline predates the counters, so no paired
+through-ball baseline exists), which caps any lane-screening effect
+on match aggregates. **Verdict: neutral — reverted.** Screen tests
+removed with the mechanism; engine restored to the V2 compactness
+behaviour (only the behaviour-neutral through counters remain as
+instrumentation). Records: `validation/prescreen_run_100.jsonl`,
+`validation/prescreen_summary.json`; primary `match_records.jsonl`
+restored to the V2 baseline. Suite after revert: **50/50 OK**.
+Conclusion: through-ball *volume* is too low for lane screening to
+matter; chance creation must be addressed elsewhere (see roadmap).
+
 ## Second-man screening experiment (post-compactness, reverted)
 
 Mechanism tried (one at a time, on top of V2 compactness): during a

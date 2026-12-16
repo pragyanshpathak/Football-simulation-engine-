@@ -314,6 +314,7 @@ class TeamState:
     stats: dict = field(default_factory=lambda: {
         "shots": 0, "on_target": 0, "xg": 0.0, "possession_ticks": 0,
         "passes_att": 0, "passes_comp": 0, "key_passes": 0, "crosses": 0,
+        "through_att": 0, "through_comp": 0, "through_int": 0,
         "tackles_won": 0, "interceptions": 0, "clearances": 0, "fouls": 0,
         "corners": 0, "saves": 0, "distance": 0.0,
         "yellow_cards": 0, "red_cards": 0, "subs": 0,
@@ -1072,6 +1073,8 @@ class SpatialMatch:
         self.last_passer = passer
         passer.stats["passes_att"] += 1
         self.teams[passer.side].stats["passes_att"] += 1
+        if kind == "through":
+            self.teams[passer.side].stats["through_att"] += 1
         if kind == "cross":
             passer.stats["crosses"] = passer.stats.get("crosses", 0) + 1
             self.teams[passer.side].stats["crosses"] += 1
@@ -1107,6 +1110,8 @@ class SpatialMatch:
             if self.rng.random() < p_int:
                 opp.stats["interceptions"] += 1
                 self.teams[opp.side].stats["interceptions"] += 1
+                if info.get("kind") == "through":
+                    self.teams[opp.side].stats["through_int"] += 1
                 prog = self.progress(opp.side, opp.pos[0])
                 if prog > 62:
                     self.emit("interception", self.teams[opp.side].name,
@@ -1151,6 +1156,8 @@ class SpatialMatch:
                 if self.rng.random() < 0.6:
                     opp.stats["interceptions"] += 1
                     self.teams[opp.side].stats["interceptions"] += 1
+                    if kind == "through":
+                        self.teams[opp.side].stats["through_int"] += 1
                     self.last_touch_side = opp.side
                     self.assist_candidate = None
                     self._set_owned(opp, decide_delay=0.6)
@@ -1166,6 +1173,8 @@ class SpatialMatch:
             return
         passer.stats["passes_comp"] += 1
         self.teams[passer.side].stats["passes_comp"] += 1
+        if kind == "through":
+            self.teams[passer.side].stats["through_comp"] += 1
         # Key pass: received in the final third or the receiver shoots soon after.
         recv_prog = self.progress(recipient.side, recipient.pos[0])
         if recv_prog > 78 or self._dist_to_goal(recipient.side, recipient.pos) < 26:
