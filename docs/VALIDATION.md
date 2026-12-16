@@ -285,6 +285,51 @@ screening — a designated midfielder rests in the lane between carrier
 and the most advanced central forward *before* the pass is played,
 rather than reacting during flight.
 
+## E-SOURCE: shot-source telemetry (instrumentation only, uncommitted)
+
+Behaviour-neutral shot classification was added (receipt tracking,
+pending-source flags for crosses/set pieces, outcome filling at
+resolution; no RNG or decision changes — verified by **20/20 identical
+goals/shots vs the V2 baseline on identical specs**, telemetry shots
+969 = recorded shots exactly once, unknown/other = 0.0%).
+
+Distribution over 969 shots (20 matches, first 20 baseline specs):
+
+| Source | Share | Goals | xG | xG/shot | Median dist |
+|---|---:|---:|---:|---:|---:|
+| Ground pass | 40.9% | 58 | 69.8 | 0.18 | 17.4m |
+| Rebound / loose recovery | **34.5%** | **72** | 91.8 | **0.28** | 12.3m |
+| Cross | 15.4% | 10 | 16.1 | 0.11 | 22.1m |
+| Carry / individual | 5.6% | 3 | 12.2 | 0.23 | 14.2m |
+| Set piece | 3.6% | 6 | 6.8 | 0.19 | 14.9m |
+| Through ball | 0.1% (1 shot) | 0 | 0.3 | 0.29 | 9.7m |
+| Cutback | 0.0% (0 shots) | 0 | 0.0 | — | — |
+
+Outcomes: save 537, miss 178, blocked 105, goal 149. Shot distances
+concentrate at 12–24m (784/969); median angle ≈23–32° by source.
+Rebounds are the joint-largest pathway and the most productive per
+shot — but the category conflates shot-parry rebounds with loose
+claims after tackles/clearances (preceding=loose on 374 shots), and
+the cutback detector (ground receipt within 18m of goal from a deeper
+passer) never fired, so cutbacks are likely misclassified as ground.
+Blocked-at-feet attempts are not `_shoot` calls and remain outside
+both the shots stat and telemetry (consistent definitions).
+
+By archetype (pooled shots, small sample): Direct 257 (rebound 97,
+ground 88, cross 45), HighPress 195, Counter 182 vs Possession 39 and
+Controlled 21 — archetype effects remain attempt-volume effects.
+By formation the pooled counts are appearance-weighted in this
+20-spec sample; the per-appearance formation table in the n=100
+baseline analysis remains the reliable formation comparison.
+
+**Conclusion:** through-ball lane screening was guarding a ~0.1%
+pathway. The dominant creation routes are ordinary ground-pass
+receptions (41%) and loose/rebound second balls (35%, highest
+xG/shot). Recommended next experiment: refine rebound attribution
+(after-shot vs after-tackle/clearance) and investigate second-ball
+creation/clearance distances (E-REBOUND), before any formation
+geometry work (E-FORM).
+
 ## Continuation: attribute, tactical and factor diagnostics
 
 The previously incomplete experiment phases were subsequently run with

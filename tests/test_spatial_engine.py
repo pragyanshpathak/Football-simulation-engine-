@@ -353,5 +353,65 @@ class DefensiveCompactnessTests(unittest.TestCase):
         self.assertLessEqual(match.progress("home", cm.target[0]), 42.5)
 
 
+class ShotTelemetryTests(unittest.TestCase):
+    """Shot-source telemetry is behaviour-neutral and counts once."""
+
+    def _match(self):
+        home_players, away_players = squads()
+        match = SpatialMatch(home_players, away_players, "Arsenal", "Chelsea",
+                             rng=random.Random(3), duration_minutes=20)
+        return match
+
+    def test_classifier_uses_recent_receipt_kind(self):
+        match = self._match()
+        shooter = match.teams["home"].agents[9]
+        match._receipt_info[id(shooter)] = ("through", match.clock_sec, False)
+        self.assertEqual(match._classify_shot_source(shooter, False, False), "through")
+        match._receipt_info[id(shooter)] = ("ground", match.clock_sec, True)
+        self.assertEqual(match._classify_shot_source(shooter, False, False), "cutback")
+        match._receipt_info[id(shooter)] = ("ground", match.clock_sec, False)
+        self.assertEqual(match._classify_shot_source(shooter, False, False), "ground")
+        match._receipt_info[id(shooter)] = ("loose", match.clock_sec, False)
+        self.assertEqual(match._classify_shot_source(shooter, False, False), "rebound")
+        # Stale receipt (>4s): the shot is the carrier's own creation.
+        match._receipt_info[id(shooter)] = ("through", match.clock_sec - 10.0, False)
+        self.assertEqual(match._classify_shot_source(shooter, False, False), "carry")
+
+    def test_classifier_pending_and_penalty_sources(self):
+        match = self._match()
+        shooter = match.teams["home"].agents[9]
+        match._pending_shot_source = ("cross", match.clock_sec + 2.0)
+        self.assertEqual(match._classify_shot_source(shooter, True, False), "cross")
+        self.assertEqual(match._classify_shot_source(shooter, False, True), "set_piece")
+        match._pending_shot_source = None
+        match._receipt_info[id(shooter)] = ("long", match.clock_sec, False)
+        self.assertEqual(match._classify_shot_source(shooter, False, False), "other")
+
+    def test_classifier_does_not_consume_rng(self):
+        match = self._match()
+        shooter = match.teams["home"].agents[9]
+        match._receipt_info[id(shooter)] = ("ground", match.clock_sec, False)
+        before = match.rng.getstate()
+        match._classify_shot_source(shooter, False, False)
+        self.assertEqual(match.rng.getstate(), before)
+
+    def test_shoot_records_telemetry_exactly_once(self):
+        match = self._match()
+        shooter = match.teams["home"].agents[9]
+        shooter.pos = (95.0, 34.0)
+        match._receipt_info[id(shooter)] = ("through", match.clock_sec, False)
+        match._shoot(shooter)
+        self.assertEqual(len(match.shot_telemetry), 1)
+        tel = match.shot_telemetry[0]
+        self.assertEqual(tel["source"], "through")
+        self.assertEqual(tel["side"], "home")
+        self.assertEqual(tel["slot"], shooter.slot)
+        self.assertGreater(tel["xg"], 0.0)
+        self.assertLess(tel["dist"], 11.0)
+        self.assertIn("angle_deg", tel)
+        self.assertEqual(match.teams["home"].stats["shot_src_through"], 1)
+        self.assertEqual(match.teams["home"].stats["shots"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()

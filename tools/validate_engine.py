@@ -116,6 +116,7 @@ def _run_match(spec):
         "saves": hs["saves"] + as_["saves"],
         "goal_minutes": goal_minutes,
         "scorers": scorers,
+        "shots_detail": getattr(result, "shot_telemetry", []),
         "seconds": round(_time.time() - t0, 1),
     }
 

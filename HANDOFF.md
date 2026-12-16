@@ -229,7 +229,10 @@ tighter goalside distances), validated on a checkpointed sample.
 - `d39d43a` — Handoff document.
 - `a21136d` — Validation continuation: attribute/tactical/directness diagnostics.
 - `e42122d` — Directness secondary-effect fix + presser recovery/lane behaviour.
-A compactness commit (MID/DEF defensive pushes) follows this update.
+- `58b6c9a` — Defensive compactness (MID/DEF line spacing, A/B-verified).
+- `a21136d` — Validation continuation: attribute/tactical/directness diagnostics.
+- `61f4cdf` — Rejected-experiment record: pre-positioned screen reverted, through-ball counters retained.
+E-SOURCE shot-telemetry instrumentation committed separately (behaviour-neutral; see `docs/VALIDATION.md` "E-SOURCE").
 
 ## 10. Prioritised roadmap
 
@@ -244,7 +247,12 @@ A compactness commit (MID/DEF defensive pushes) follows this update.
    *without* caps. Then re-run `validate_engine.py all 600` +
    attrs/tactics phases. Also quantify formation-level creation
    variance (one 4-2-3-1 seed produced zero shots in 25 min —
-   uninvestigated).
+   uninvestigated). E-SOURCE telemetry
+   (instrumentation only, behaviour-neutral, 20/20 identical outcomes)
+   found rebounds/loose recoveries are 35% of shots and 48% of goals,
+   ground passes 41%, through balls 0.1% — next investigation target
+   is the rebound/second-ball pathway (see `docs/VALIDATION.md`
+   "E-SOURCE").
 2. **Complete tactical editing UI** — per-player role/duty/instruction
    editors and preset picker in the TUI (engine, presets storage and
    live-apply already exist); formation selection already includes
