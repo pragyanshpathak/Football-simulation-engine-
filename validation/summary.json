@@ -9,11 +9,11 @@
     "max": 17
   },
   "goal_buckets": {
-    "8-9": 3,
-    "0-1": 4,
     "10+": 6,
-    "6-7": 4,
-    "4-5": 3
+    "4-5": 3,
+    "0-1": 4,
+    "8-9": 3,
+    "6-7": 4
   },
   "extreme_10plus_freq": 0.3,
   "extreme_examples": [
@@ -128,5 +128,5 @@
   },
   "home_win_pct": 45.0,
   "draw_pct": 15.0,
-  "avg_seconds_per_match": 61.3
+  "avg_seconds_per_match": 51.4
 }

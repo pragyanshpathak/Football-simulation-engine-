@@ -330,6 +330,42 @@ xG/shot). Recommended next experiment: refine rebound attribution
 creation/clearance distances (E-REBOUND), before any formation
 geometry work (E-FORM).
 
+## Blocked-shot deflection experiment A1 (in-flight velocity, rejected)
+
+Phase 1 split the combined `blocked_shot` origin into
+`blocked_shot_flight` (in-flight blocks, velocity ×0.2 toward goal)
+and `blocked_shot_feet` (blocked at the carrier's feet, deflection
+toward the blocker at 4.5 m/s). Split verified behaviour-neutral
+(20/20 identical outcomes vs the E-REBOUND run). The split is
+decisive: **all 165 blocked-origin rebound shots come from
+feet-blocks; in-flight blocks produce zero attacker recoveries**
+(105 flight episodes: 33 recovered, all by defenders; 72 restart).
+
+A1 then varied only the in-flight deflection velocity scale
+0.20 → 0.08 on identical specs (20 matches, seeds 1000–1019):
+
+| Metric (20 matches) | Control (0.20) | A1 (0.08) |
+|---|---:|---:|
+| Total goals | 149 | 158 |
+| Total shots | 969 | 1,017 |
+| Total xG | 196.9 | 197.8 |
+| Corners | 56 | 53 |
+| Flight episodes (recovered by defender / attacker) | 105 (33 / 0) | 122 (48 / 0) |
+| Rebound shots by origin | feet 165, other 140, clearance 28, tackle 1 | feet 148, other 130, clearance 26, tackle 1 |
+
+Paired per-seed: 12 identical scorelines, 6 higher, 2 lower under A1.
+**Verdict: reject A1** (no improvement; totals slightly worse) —
+velocity reverted to 0.20. The experiment also proves flight-block
+deflection is not the rebound problem: the ball already dies to
+defenders/restarts. The remaining target is the **feet-block
+deflection** (toward blocker at 4.5 m/s, 708 episodes, 165 rebound
+shots, 36 goals): proposed next single-variable arm is deflection
+speed toward the blocker (4.5 → 9.0 m/s), same paired protocol.
+Records: `validation/splitflight_run_20.jsonl` (control),
+`validation/a1_run_20.jsonl` (A1); primary `match_records.jsonl`
+restored to the control run. A2 (fixed-angle wide deflection) was
+not implemented per instructions.
+
 ## E-REBOUND: loose-ball origin pilot (instrumentation only, uncommitted)
 
 Loose episodes are now tagged at creation (`gk_parry`, `blocked_shot`,

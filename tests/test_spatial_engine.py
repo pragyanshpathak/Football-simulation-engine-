@@ -441,13 +441,13 @@ class LooseEpisodeTests(unittest.TestCase):
     def test_blocked_shot_episode_origin_preserved(self):
         match = self._match()
         match.ball_pos = (88.0, 34.0)
-        match._make_loose(2.0, 1.0, "home", origin="blocked_shot")
+        match._make_loose(2.0, 1.0, "home", origin="blocked_shot_flight")
         attacker = match.teams["home"].agents[9]
         attacker.pos = (89.0, 34.0)
         attacker.vel = (0.0, 0.0)
         match.rng = random.Random(1)
         match._check_loose_claim()
-        self.assertEqual(match.loose_episodes[0]["origin"], "blocked_shot")
+        self.assertEqual(match.loose_episodes[0]["origin"], "blocked_shot_flight")
         self.assertEqual(match._classify_shot_source(attacker, False, False), "rebound")
 
     def test_episode_closes_as_restart_out_of_bounds(self):
