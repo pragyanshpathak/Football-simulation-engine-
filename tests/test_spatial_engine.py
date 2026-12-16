@@ -77,16 +77,19 @@ class SpatialEngineTests(unittest.TestCase):
             self.assertEqual(total, match.teams[side].goals)
 
     def test_stronger_xi_creates_more(self):
+        # Compare creation volume/xG rather than raw goals: in 18-30 min
+        # samples goals are rare events (post-calibration creation is
+        # far lower), so a goals-only assertion is noise-dominated.
         home_shots = away_shots = 0
-        home_goals = away_goals = 0
+        home_xg = away_xg = 0.0
         for seed in (5, 6, 7):
-            r = run_short(seed=seed, minutes=18)
+            r = run_short(seed=seed, minutes=30)
             home_shots += r.stats["home"]["shots"]
             away_shots += r.stats["away"]["shots"]
-            home_goals += r.home_goals
-            away_goals += r.away_goals
+            home_xg += r.stats["home"]["xg"]
+            away_xg += r.stats["away"]["xg"]
         self.assertGreater(home_shots, away_shots)
-        self.assertGreaterEqual(home_goals, away_goals)
+        self.assertGreater(home_xg, away_xg)
 
     def test_tactics_change_outcomes(self):
         attacking = run_short(seed=9, minutes=20,
@@ -233,6 +236,94 @@ class FormationCompatibilityTests(unittest.TestCase):
         self.assertEqual(incoming.slot, out.slot)
         self.assertEqual(incoming.idx, out.idx)
         self.assertEqual(match.teams["home"].subs_used, 1)
+
+
+class DirectnessRecoveryRegressionTests(unittest.TestCase):
+    """Regression tests for the validation-isolated exploits (post-a21136d)."""
+
+    def _match(self):
+        home_players, away_players = squads()
+        return SpatialMatch(home_players, away_players, "Arsenal", "Chelsea",
+                            rng=random.Random(1), duration_minutes=20)
+
+    def _isolated_pass_utility(self, mate_pos, directness):
+        match = self._match()
+        home = match.teams["home"]
+        carrier = home.agents[5]
+        mate = home.agents[9]
+        for a in home.agents:
+            a.active = a in (carrier, mate)
+        for a in match.teams["away"].agents:
+            a.active = False
+        carrier.pos = (50.0, 34.0)
+        carrier.vel = (0.0, 0.0)
+        mate.pos = mate_pos
+        mate.vel = (0.0, 0.0)
+        mate.role = "central_midfielder"
+        mate.instructions = {}
+        home.tactics.directness = directness
+        best = match._best_pass(carrier)
+        self.assertIsNotNone(best)
+        return best[0]
+
+    def test_directness_backward_penalty_is_not_a_cliff(self):
+        balanced = self._isolated_pass_utility((35.0, 34.0), 1.0)
+        direct = self._isolated_pass_utility((35.0, 34.0), 2.0)
+        # Direct teams may dislike recycling backwards more, but the old
+        # fixed -1.2 cliff (plus progression scaling) made the gap ~1.9.
+        self.assertGreater(direct - balanced, -1.15)
+        self.assertLess(direct, balanced)
+
+    def test_directness_long_forward_advantage_is_bounded_but_present(self):
+        balanced = self._isolated_pass_utility((85.0, 34.0), 1.0)
+        direct = self._isolated_pass_utility((85.0, 34.0), 2.0)
+        # Directness should still prefer the long forward ball...
+        self.assertGreater(direct, balanced)
+        # ...but secondary penalty reductions must not compound with the
+        # progression multiplier into the old ~+2.1 utility domination.
+        self.assertLess(direct - balanced, 1.45)
+
+    def _recovery_match(self, carrier_pos, carrier_vel, defender_specs):
+        match = self._match()
+        carrier = match.teams["home"].agents[5]
+        carrier.pos = carrier_pos
+        carrier.vel = carrier_vel
+        carrier.dribble_target = carrier_pos
+        defenders = []
+        for idx, pos in defender_specs:
+            d = match.teams["away"].agents[idx]
+            d.pos = pos
+            d.vel = (0.0, 0.0)
+            d.instructions = {}
+            defenders.append(d)
+        for a in match.teams["away"].agents:
+            a.active = a in defenders
+        match.owner = carrier
+        match.ball_state = "owned"
+        match.possession_side = "home"
+        return match, carrier, defenders
+
+    def test_second_presser_takes_carrier_lane_not_goal_centre(self):
+        match, carrier, defenders = self._recovery_match(
+            (60.0, 8.0), (4.0, 1.0), [(1, (59.0, 13.0)), (2, (66.0, 18.0))])
+        match._update_targets()
+        second = defenders[1]
+        dist_to_carrier = ((second.target[0] - carrier.pos[0]) ** 2
+                           + (second.target[1] - carrier.pos[1]) ** 2) ** 0.5
+        # Lane point ~6m goalside of the carrier (plus lead), not the old
+        # point 22% of the way to goal centre (~11m from this wide carrier).
+        self.assertLessEqual(dist_to_carrier, 8.5)
+
+    def test_presser_recovers_at_sprint_speed(self):
+        match, carrier, defenders = self._recovery_match(
+            (50.0, 34.0), (0.0, 0.0), [(1, (33.0, 34.0))])
+        defender = defenders[0]
+        for _ in range(15):
+            match._update_targets()
+            match._move_agents(0.1)
+        speed = (defender.vel[0] ** 2 + defender.vel[1] ** 2) ** 0.5
+        baseline_top = 2.6 + defender.eff("pace") * 0.035
+        self.assertGreater(speed, baseline_top * 1.12)
 
 
 if __name__ == "__main__":

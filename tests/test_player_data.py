@@ -9,16 +9,17 @@ from spatial_engine import _derive_attrs
 
 class PlayerDataTests(unittest.TestCase):
     def test_full_coverage_of_real_squads(self):
-        total = 0
-        resolved = 0
-        for league, teams in mm.real_squads.items():
-            for team, players in teams.items():
-                for p in players:
-                    total += 1
-                    if player_attrs.attrs_for(p, team) is not None:
-                        resolved += 1
-        self.assertEqual(total, 17849)
-        self.assertGreaterEqual(resolved, total - 3)
+        # Assert against the CSV index itself, not the live global
+        # real_squads: other tests create careers that mutate the global
+        # squads (youth intake with invented names has no CSV row and
+        # made this count flaky in-suite).
+        by_name_team, _by_name = player_attrs._index()
+        self.assertGreaterEqual(len(by_name_team), 17840)
+        for (name_key, team_key), rec in by_name_team.items():
+            got = player_attrs.attrs_for(
+                {"name": rec["name"], "rating": rec["overall_rating"]}, rec["team"])
+            self.assertIsNotNone(got, f"unresolved: {rec['name']} ({rec['team']})")
+            self.assertEqual(got["player_id"], rec["player_id"])
 
     def test_known_authentic_values(self):
         mbappe = player_attrs.attrs_for({"name": "Kylian Mbappé", "rating": 91}, "Real Madrid")

@@ -617,6 +617,7 @@ class SpatialMatch:
             # up the pitch in absolute terms.
             line_shift = -attack * tac.line * 0.6 if not has_ball else 0.0
             press_targets = {}
+            pressing_ids: set[int] = set()
             if not has_ball and self.owner is not None and self.ball_state != "restart":
                 carrier = self.owner
                 def _press_key(a):
@@ -634,6 +635,9 @@ class SpatialMatch:
                         and tac.counter_press >= 1.0:
                     n_press = max(n_press, 2 if tac.counter_press < 1.5 else 3)
                 own_gx, own_gy = self.goal_point(self.other(side))
+                # Only the first (chasing) presser gets the recovery sprint;
+                # lane holders must not also sprint into the carrier.
+                pressing_ids = {id(pressers[0])} if pressers and n_press > 0 else set()
                 for pi, a in enumerate(pressers[:n_press]):
                     if pi == 0:
                         lead_y = carrier.pos[1] + carrier.vel[1] * 0.7
@@ -645,11 +649,20 @@ class SpatialMatch:
                         press_targets[id(a)] = (carrier.pos[0] + carrier.vel[0] * 0.7,
                                                 lead_y)
                     else:
-                        # Second presser screens the lane to goal instead of
-                        # chasing the same point as the first.
+                        # Second presser holds a goalside lane point ~6m in
+                        # front of the carrier (toward goal, with a small
+                        # lead on carrier velocity) instead of chasing the
+                        # same point as the first or a goal-centre point
+                        # that abandons a wide carrier's lane. It holds at
+                        # normal speed (no recovery sprint, see _pressing).
+                        dx = own_gx - carrier.pos[0]
+                        dy = own_gy - carrier.pos[1]
+                        dd = math.hypot(dx, dy) or 1.0
+                        lane_x = carrier.pos[0] + dx / dd * 6.0 + carrier.vel[0] * 0.3
+                        lane_y = carrier.pos[1] + dy / dd * 6.0 + carrier.vel[1] * 0.3
                         press_targets[id(a)] = (
-                            carrier.pos[0] + (own_gx - carrier.pos[0]) * 0.22,
-                            carrier.pos[1] + (own_gy - carrier.pos[1]) * 0.22)
+                            _clamp(lane_x, 1.5, PITCH_L - 1.5),
+                            _clamp(lane_y, 1.5, PITCH_W - 1.5))
             # Centre-backs mark the nearest forwards goalside when defending.
             cb_marks = {}
             if not has_ball:
@@ -717,6 +730,7 @@ class SpatialMatch:
                     marks[id(d)] = (target_o.pos[0] + (own_gx - target_o.pos[0]) * 0.14,
                                     target_o.pos[1] + (own_gy - target_o.pos[1]) * 0.14)
             for a in team.on_pitch():
+                a._pressing = id(a) in pressing_ids
                 if a.slot == "GK":
                     a.target = self._gk_target(a)
                     continue
@@ -870,8 +884,14 @@ class SpatialMatch:
                 top = 2.6 + pace * 0.035
                 if dist > 18:
                     top *= 1.2  # sprint to a distant target
+                pressing = getattr(a, "_pressing", False)
+                if pressing:
+                    # Recovery sprint: pressers close at full pace and
+                    # brake later than zonal arrive movement, so a fast
+                    # carrier cannot simply outrun the chase geometry.
+                    top *= 1.25
                 stam = 0.78 + 0.22 * _clamp(a.stamina, 0, 100) / 100.0
-                desired = top * stam * _clamp(dist / 9.0, 0.12, 1.0)
+                desired = top * stam * _clamp(dist / (6.5 if pressing else 9.0), 0.12, 1.0)
                 if a.stumble > 0:
                     desired *= 0.45
                 if dist > 0.05:
@@ -1835,16 +1855,19 @@ class SpatialMatch:
             # its range so direct teams progress somewhat faster while
             # possession teams still penetrate (validation found the old
             # 0.35..0.71 range produced 17x shot-volume gaps).
-            u = capped_gain * (0.55 + tac.directness * 0.12 + max(0.0, tac.mentality) * 0.05)
+            u = capped_gain * (0.60 + tac.directness * 0.08 + max(0.0, tac.mentality) * 0.05)
             u += _clamp(mate_space, 0, 12) * 0.20
             u += _clamp(mate_space - od, -4.0, 8.0) * 0.30
             u -= blockers * 2.2
             if self._dist_to_goal(side, mate.pos) < 18 and mate_space < 2.5:
                 u -= 3.0  # marked tight in the box: the pass rarely arrives clean
             u -= abs(dist - 13.0) * 0.035
-            u -= max(0.0, dist - 24.0) * 0.22 * (2.0 - tac.directness * 0.45)
-            if progress_gain < -2 and tac.directness > 1.3:
-                u -= 1.2  # direct teams dislike going backwards
+            u -= max(0.0, dist - 24.0) * 0.22 * (2.0 - tac.directness * 0.18)
+            if progress_gain < -2:
+                # Direct teams dislike going backwards, as a smooth
+                # preference — not the old fixed -1.2 cliff above 1.3,
+                # which eliminated recycling options entirely.
+                u -= max(0.0, tac.directness - 1.0) * 0.45
             # Through ball: receiver beyond the second-last defender.
             if attack * (mate.pos[0] - last_def_x) > 0 and mate_space > 4.5 \
                     and carrier.eff("vision") > 68:
@@ -1855,7 +1878,7 @@ class SpatialMatch:
                 u += 1.1
             if dist > 30:
                 kind = "long" if kind == "ground" else kind
-                u -= (dist - 30) * 0.05 * (2.0 - tac.directness * 0.4)
+                u -= (dist - 30) * 0.05 * (2.0 - tac.directness * 0.16)
                 u -= pressure * 1.5
             # Role / instruction / focus-wing receiver bonuses.
             if mate.role in ("advanced_playmaker", "deep_lying_playmaker", "regista"):

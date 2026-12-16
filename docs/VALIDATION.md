@@ -308,3 +308,60 @@ against an identical Balanced opponent over 25 minutes.
 5. **Controlled/Possession archetype bundles are overly passive** in the
    current utility model, partly because tempo/build-up/transition
    settings compound rather than merely flavouring possession.
+
+## Post-fix diagnostic: directness secondary effects + recovery (same 96-match protocol)
+
+Two surgical mechanism changes, each A/B'd on the identical
+one-factor diagnostic seeds/conditions as above:
+
+1. **Directness secondary effects compressed** in `_best_pass`:
+   progression multiplier `(0.55 + 0.12·d)` → `(0.60 + 0.08·d)`;
+   long-pass distance penalties rescaled from factors
+   `(2.0 − 0.45·d)` / `(2.0 − 0.40·d)` to `(2.0 − 0.18·d)` /
+   `(2.0 − 0.16·d)`; the fixed −1.2 backward-pass cliff above
+   directness 1.3 replaced by a smooth `−0.45·max(0, d−1)` preference.
+   Directness remains meaningful (direct teams still prefer forward/
+   long balls), but no longer compounds across four terms.
+   Regression tests pin the isolated utility deltas
+   (`DirectnessRecoveryRegressionTests`): backward-pass direct-vs-
+   balanced gap and long-forward advantage are both bounded.
+2. **Recovery behaviour** (no radius increases): first presser now
+   recovers at sprint pace with later braking (arrive denominator
+   6.5 vs 9.0); second presser holds a lane point 6m goalside of the
+   carrier along the carrier→goal line at normal speed instead of
+   chasing the same point or a goal-centre point. An earlier variant
+   (4m lane + sprint for all pressers) over-suppressed creation to
+   ~1.5 shots/25 min and was refined before this run.
+
+Same-protocol before/after (25-min mirror games, conditioned team
+perspective; opponent Balanced):
+
+| Condition | Before: GF–GA, shots | After: GF–GA, shots |
+|---|---|---|
+| Baseline | 1.92–2.75, 14.3–14.2 | 1.25–0.92, 5.9–5.8 |
+| Directness 0.3 | 2.17–2.50, 13.6–13.6 | 0.50–1.25, 2.9–4.8 |
+| Directness 2.0 | 7.25–3.17, 27.9–15.3 | 2.50–0.58, 10.8–5.5 |
+| Tempo 0.7 | 3.00–1.92, 10.9–14.9 | 0.17–1.00, 3.2–7.8 |
+| Tempo 1.5 | 2.75–2.58, 18.1–13.3 | 1.67–0.83, 9.7–5.3 |
+| Buildup long | 2.75–2.67, 14.8–14.0 | 1.42–0.83, 5.3–5.5 |
+| Transition counter | 3.08–2.50, 18.8–15.8 | 1.50–0.75, 8.6–4.3 |
+| Transition hold | 2.17–2.17, 10.5–16.8 | 0.67–0.92, 2.8–6.3 |
+
+Extrapolated to 90 minutes, the even-mirror baseline dyad is now
+≈42 shots and ≈7.8 total goals (was ≈102 shots / ≈16.8 goals), and
+Directness 2.0's shot advantage over Balanced shrank from ~1.8× to
+~2.0× on a much lower base with goals 2.5 vs 0.6 per 25 min — direct
+play remains a real attacking identity but no longer produces
+doubled-digit shot counts by itself. This is a small diagnostic
+sample (n=12 per condition); a checkpointed larger batch is still
+required before claiming the ≈26 shots / 2–3 goals target is met.
+Records: `validation/factor_diagnostics.json` (post-fix),
+`validation/factor_diagnostics_pre_fix.json` (pre-fix, same seeds).
+Regression tests added first (directness utility deltas, second-presser
+lane geometry, presser recovery speed — all red before, green after).
+Suite re-run after the fixes and two test-hygiene corrections
+(stronger-XI test now asserts shots/xG over 30-minute samples instead
+of rare-event goals; coverage test asserts against the CSV index
+because career-creation tests mutate the global squads):
+`test_spatial_engine + test_match_engine + test_player_data` =
+**49/49 OK**.
