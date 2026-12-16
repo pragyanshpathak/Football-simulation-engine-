@@ -774,7 +774,7 @@ class SpatialMatch:
                         # Wingers stretch: drift wider when in possession.
                         prog_push += 1.5
                 else:
-                    prog_push = {"FWD": -2.0, "MID": -1.0, "DEF": -2.5}[group] \
+                    prog_push = {"FWD": -2.0, "MID": -4.0, "DEF": -3.5}[group] \
                         + tac.mentality * 1.2
                     if a.slot == "CDM":
                         prog_push -= 2.0  # anchor in front of the defence

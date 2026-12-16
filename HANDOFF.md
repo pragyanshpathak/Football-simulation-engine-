@@ -165,6 +165,18 @@ small ball-slide), (c) receivers often control cleanly at the edge of the
 box. This is a tuning/modelling problem, **not** to be solved with score
 caps (explicitly forbidden by project direction).
 
+**Update (post-`e42122d` compactness experiment):** directness secondary
+effects were compressed and presser recovery/lane behaviour fixed
+(`e42122d`). Then defensive line spacing was tightened one mechanism at
+a time (MID defensive push −1.0→−4.0m, DEF −2.5→−3.5m): identical-seed
+25-min mirror pilots fell from 11.7 shots / 2.40 goals to 6.7 shots /
+1.05 goals per match with turnovers and loose recoveries *down* and
+tactical identity preserved (Directness 2.0 still clearly attacking in
+the same diagnostic). Extrapolated even-mirror level ≈24 shots /
+≈3.8 goals per 90 — closer, still above the 2–3 goal target. Compactness
+was stopped there to avoid over-suppression; see `docs/VALIDATION.md`
+"Defensive compactness experiment".
+
 **Direct/Counter exploits (found in validation, fixed, retained):**
 Direct archetype averaged 87 shots/match for, Possession 5 — the
 directness multiplier `(0.35 + 0.18·directness)` in `_best_pass` dominated
@@ -213,16 +225,22 @@ tighter goalside distances), validated on a checkpointed sample.
 - `79874ac` — Stage 1: tick-based spatial engine.
 - `56f2178` — Preliminary data restoration (authentic attributes) + Stage 2 tactics/roles/presets.
 - `c0c43cb` — Validation pass: 130-match batch, directness/counter exploit fixes.
-- `d37170c` — Validation addendum: defensive-tweak A/B (reverted), small-sample record. ← current HEAD
-Working tree was clean at handoff (verify with `git status`).
+- `d37170c` — Validation addendum: defensive-tweak A/B (reverted), small-sample record.
+- `d39d43a` — Handoff document.
+- `a21136d` — Validation continuation: attribute/tactical/directness diagnostics.
+- `e42122d` — Directness secondary-effect fix + presser recovery/lane behaviour.
+A compactness commit (MID/DEF defensive pushes) follows this update.
 
 ## 10. Prioritised roadmap
 
-1. **Defensive realism & chance creation** — compactness between lines,
+1. **Defensive realism & chance creation** — compactness between lines
+   (first step done: MID/DEF defensive pushes tightened, see §7 update),
    second-man screening, line behaviour vs through balls; validate with
    checkpointed ≥300-match runs (target ≈26 shots, ≈35% on target,
    ≈2–3 goals per even match) *without* caps. Then re-run
-   `validate_engine.py all 600` + attrs/tactics phases.
+   `validate_engine.py all 600` + attrs/tactics phases. Also quantify
+   formation-level creation variance (one 4-2-3-1 seed produced zero
+   shots in 25 min — uninvestigated).
 2. **Complete tactical editing UI** — per-player role/duty/instruction
    editors and preset picker in the TUI (engine, presets storage and
    live-apply already exist); formation selection already includes

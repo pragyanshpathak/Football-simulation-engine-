@@ -365,3 +365,46 @@ of rare-event goals; coverage test asserts against the CSV index
 because career-creation tests mutate the global squads):
 `test_spatial_engine + test_match_engine + test_player_data` =
 **49/49 OK**.
+
+## Defensive compactness experiment (post-`e42122d`, same diagnostic seeds)
+
+Inspection finding: out-of-possession targets kept formation base
+spacing — defensive line ≈24m from own goal, CDM ≈39m, CMs ≈45m —
+with only −1.0m (MID) / −2.5m (DEF) defensive pushes, so the
+midfield sat 15–21m ahead of the defence and attackers received
+cleanly between the lines. One mechanism tested at a time (no
+radius changes, directness/recovery untouched):
+
+- **V1 — MID defensive push −1.0 → −4.0m** (CDM −6.0 with its extra
+  −2 anchor offset): identical-seed 25-min mirror pilot (n=20,
+  4-3-3 both sides) vs pre-change baseline: goals 2.40→1.60,
+  shots 11.7→7.5, xG 2.39→1.60, turnovers 125.6→112.3, loose-ball
+  recoveries 53.7→45.5, clearances 29.4→22.9, pass completion
+  79.4%→81.6%, corners 0.5→0.3. Creation fell without scramble
+  chaos — retained as candidate.
+- **V2 — DEF defensive push −2.5 → −3.5m** (on top of V1): goals
+  1.05, shots 6.7, xG 1.33, turnovers 111.3, loose recoveries 47.1,
+  pass completion 81.4%, corners 0.25. Extrapolated even-mirror
+  level ≈24 shots / ≈3.8 total goals per 90 (small sample).
+  Retained; stopping compactness here (further tightening risks
+  suppressing creation excessively).
+
+Same-protocol one-factor diagnostic after V1+V2 (n=12/condition,
+conditioned-team perspective): baseline shots 3.5–4.2, goals
+0.5–1.0 per 25 min; directness 2.0 still clearly attacking
+(11.8 shots, 2.17 goals for vs 3.9 / 0.42 against), directness 0.3
+passive (2.3 shots for), tempo_high > tempo_low on shots,
+transition_counter > hold_shape — tactical identity preserved.
+Records: `validation/factor_diagnostics.json` (current run;
+`factor_diagnostics_pre_fix.json` is the pre-directness-fix run,
+and the `e42122d` run is in git history).
+
+Side finding: a mixed-formation pilot showed very low shot counts
+for some formations in single seeds (e.g. one 4-2-3-1 match with
+zero shots in 25 min despite normal passing). Formation-level
+creation variance is unquantified — flagging for the extended
+validation run, not pursued here.
+
+Tests after compactness change: `test_spatial_engine +
+test_match_engine + test_player_data` = **50/50 OK** (incl. new
+`DefensiveCompactnessTests` spacing regression, red before the fix).

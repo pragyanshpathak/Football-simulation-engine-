@@ -326,5 +326,32 @@ class DirectnessRecoveryRegressionTests(unittest.TestCase):
         self.assertGreater(speed, baseline_top * 1.12)
 
 
+class DefensiveCompactnessTests(unittest.TestCase):
+    """Midfield must sit closer to the defensive line out of possession."""
+
+    def test_midfield_line_sits_tighter_to_defence_out_of_possession(self):
+        home_players, away_players = squads()
+        match = SpatialMatch(home_players, away_players, "Arsenal", "Chelsea",
+                             rng=random.Random(1), duration_minutes=20)
+        # Away carrier at the centre spot; only he is active for away.
+        carrier = match.teams["away"].agents[5]
+        for a in match.teams["away"].agents:
+            a.active = a is carrier
+        carrier.pos = (52.5, 34.0)
+        carrier.vel = (0.0, 0.0)
+        match.owner = carrier
+        match.ball_state = "owned"
+        match.possession_side = "away"
+        match.ball_pos = (52.5, 34.0)
+        match._update_targets()
+        # Third CM is not a presser (two nearer CMs are), so its target
+        # comes from the zonal defensive shape: base progress 45m must
+        # be pulled to within ~42m (tighter DEF-MID spacing).
+        # Identify third CM by slot order (agents[7]).
+        cm = match.teams["home"].agents[7]
+        self.assertEqual(cm.slot, "CM")
+        self.assertLessEqual(match.progress("home", cm.target[0]), 42.5)
+
+
 if __name__ == "__main__":
     unittest.main()
