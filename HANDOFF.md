@@ -234,8 +234,11 @@ A compactness commit (MID/DEF defensive pushes) follows this update.
 ## 10. Prioritised roadmap
 
 1. **Defensive realism & chance creation** — compactness between lines
-   (first step done: MID/DEF defensive pushes tightened, see §7 update),
-   second-man screening, line behaviour vs through balls; validate with
+   (first step done: MID/DEF defensive pushes tightened, see §7 update;
+   reactive through-ball lane screening then tried and reverted as
+   neutral on a paired n=100 — see `docs/VALIDATION.md` "Second-man
+   screening experiment"; next candidate is *pre-positioned* screening
+   before the pass), line behaviour vs through balls; validate with
    checkpointed ≥300-match runs (target ≈26 shots, ≈35% on target,
    ≈2–3 goals per even match) *without* caps. Then re-run
    `validate_engine.py all 600` + attrs/tactics phases. Also quantify

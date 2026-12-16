@@ -200,6 +200,45 @@ Records: `validation/match_records_pre_fix_130.jsonl` (n=130),
 labelled by this addendum), `validation/summary.json` regenerates from
 whichever JSONL is current via `tools/validate_engine.py`.
 
+## Second-man screening experiment (post-compactness, reverted)
+
+Mechanism tried (one at a time, on top of V2 compactness): during a
+through pass in flight, the defending outfielder closest to the pass
+segment (within 10m positioning eligibility) targets the closest
+point on the segment — stepping into the lane at normal speed.
+Interception/contest radii and probabilities unchanged; directness,
+recovery, strength, finishing, GK and stamina untouched.
+
+Paired identical-seed comparison, n=100 checkpointed matches across
+teams/formations/archetypes (V2 baseline preserved as
+`validation/screening_baseline_v2_100.jsonl`; screening run as
+`validation/screening_run_100.jsonl`):
+
+| Metric | V2 baseline | With screening |
+|---|---:|---:|
+| Goals/match (mean/median) | 8.06 / 6 | 8.21 / 6 |
+| Shots/match | 46.6 | 47.2 |
+| xG/match | 9.65 | 9.81 |
+| On-target % | 71.2 | 72.2 |
+| Conversion % | 17.3 | 17.4 |
+| Pass completion % | 78.8 | 78.9 |
+| Corners/match | 2.47 | 2.53 |
+| Matches ≥10 goals | 31 | 34 |
+
+87/100 matches had identical goal totals (4 lower, 9 higher with
+screening); no archetype subgroup improved materially. **Verdict:
+neutral — reverted.** Likely reason: pass flight times (~1–2 s) are
+shorter than screener travel from up to 10m at normal speed, and most
+through balls were already resolved by the existing interception and
+reception-contest checks at the receiver. The screener tests were
+removed with the mechanism; engine restored byte-identical to the
+V2 compactness checkpoint. Suite after revert: **50/50 OK**.
+
+Next variant worth testing (different mechanism): *pre-positioned*
+screening — a designated midfielder rests in the lane between carrier
+and the most advanced central forward *before* the pass is played,
+rather than reacting during flight.
+
 ## Continuation: attribute, tactical and factor diagnostics
 
 The previously incomplete experiment phases were subsequently run with
