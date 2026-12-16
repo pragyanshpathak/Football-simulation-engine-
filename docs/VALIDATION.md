@@ -199,3 +199,112 @@ Records: `validation/match_records_pre_fix_130.jsonl` (n=130),
 `validation/match_records.jsonl` (n=20, tweaked/unreverted run,
 labelled by this addendum), `validation/summary.json` regenerates from
 whichever JSONL is current via `tools/validate_engine.py`.
+
+## Continuation: attribute, tactical and factor diagnostics
+
+The previously incomplete experiment phases were subsequently run with
+the committed engine unchanged (`d39d43a` plus the already-committed
+directness/transition fixes). These are small diagnostic samples, not
+a replacement for the full 600-match batch.
+
+### Attribute experiments
+
+Mirror test: identical Chelsea squads, 25-minute matches, home XI
+boosted by +15 on one attribute group against an unboosted away XI;
+six matches per arm plus a six-match unboosted control. Records:
+`validation/attribute_experiments.json`.
+
+| Boost | Goals for–against | Shot diff. | xG diff. | Clearest process effect |
+|---|---:|---:|---:|---|
+| Control (no boost) | 1.50–2.67 | −3.17 | −0.78 | Away mirror scored/sh shot more in this small sample; treat as noise/asymmetry warning |
+| Finishing | 3.00–1.50 | −0.67 | −0.03 | Same shot volume/xG, better conversion: expected finishing signature |
+| Pace | 7.00–3.50 | +11.00 | +3.02 | Team distance +1,367m; penetration and shot creation rise sharply |
+| Passing | 2.17–1.67 | +0.67 | +0.09 | Completion 81.0% vs 78.7%; modest retention effect |
+| Dribbling | 6.83–2.67 | +14.17 | +4.26 | Successful dribbles +12.5; very large penetration effect |
+| Tackling | 2.50–2.67 | +4.00 (boosted team) | +0.83 | Tackles won +5.3; opponent successful dribbles −25.5 and shots −4.0 |
+| Strength | 1.83–2.67 | +1.50 | −0.32 | Essentially no defensive/duel effect (see bug below) |
+| Goalkeeping | 3.00–1.17 | +1.17 | −0.11 | Boosted GK conceded 1.17 vs 2.67 for control home GK; saves almost identical (8.5 vs 8.3) |
+| Stamina | 2.17–1.33 | +0.17 | +0.10 | +151m distance only; 25 minutes is too short to validate fatigue |
+
+Findings:
+
+- **Finishing works as a conversion attribute**: shot count and xG are
+  unchanged, goals rise.
+- **Pace and dribbling are over-powered relative to defence**: both
+  create far more shots/xG, not merely better execution on the same
+  chances. Defensive recovery/duel behaviour needs the next calibration
+  pass (no outcome caps).
+- **Passing and tackling affect their intended process metrics**
+  (completion and tackles/opponent dribbles respectively), with smaller
+  score effects in six-match samples.
+- **Strength is currently a wiring gap.** Authentic `power_strength` is
+  loaded, but code search shows it only influences target-forward role
+  classification; it does not enter tackle duels, reception contests,
+  shielding, or aerial outcomes. The null experimental result is
+  therefore expected and should be reported as “not yet implemented in
+  duels”, not as evidence that strength is unimportant.
+- **Goalkeeping effect is weak/mixed in this sample.** Save counts barely
+  moved despite +15 reflexes/positioning; conceded goals were lower,
+  but different seeds per arm and tiny samples prevent a strong claim.
+- **Stamina cannot be judged from 25-minute games.** A 90-minute paired
+  experiment is required.
+- Playstyle-specific effects were not isolated in this phase; playstyle
+  bumps exist in attribute derivation, but they need a dedicated
+  Rapid/Enforcer/Precision Header comparison before being claimed as
+  validated.
+
+### Tactical A/B experiments
+
+Mirror squads, 25-minute matches, sides swapped; six matches per pair.
+Records: `validation/tactical_experiments.json`.
+
+| Pair | Result pattern | Interpretation |
+|---|---|---|
+| HighPress vs LowBlock | HighPress 4.17 GF / 1.83 GA; 22.7 vs 6.8 shots | Clear shot dominance; LowBlock won one match 2–1 despite shot deficit |
+| Possession vs Direct | Direct 7.33 GF / 2.83 GA; 34.5 vs 10.8 shots | Direct won all six on shots and five on goals (one 5–5 draw) |
+| Counter vs Controlled | Counter 7.50 GF / 3.17 GA; 28.2 vs 10.3 shots | Counter won all six; Controlled is too passive in this engine |
+| Wide vs Narrow | Wide 3.50 GF / 2.67 GA; 17.0 vs 13.8 shots | Slight Wide edge: 4 wins, 1 draw, 1 Narrow win |
+
+### One-factor diagnostics (cause isolation)
+
+Mirror squads; conditioned team alternated home/away over 12 matches
+per condition; opponent always Balanced. Records:
+`validation/factor_diagnostics.json`.
+
+| Condition | GF–GA | Shots for–against | Interpretation |
+|---|---:|---:|---|
+| Baseline vs baseline | 1.92–2.75 | 14.3–14.2 | Small-sample/structural noise; xG equal (2.66 vs 2.62) |
+| Directness 0.3 | 2.17–2.50 | 13.6–13.6 | Near-neutral small sample |
+| Directness 2.0 | **7.25–3.17** | **27.9–15.3** | **Dominant cause of the Direct exploit** |
+| Tempo 0.7 | 3.00–1.92 | 10.9–14.9 | Fewer shots but better conversion in this sample |
+| Tempo 1.5 | 2.75–2.58 | 18.1–13.3 | More shots, modest overall edge |
+| Buildup long | 2.75–2.67 | 14.8–14.0 | Negligible isolated effect |
+| Transition counter | 3.08–2.50 | 18.8–15.8 | Moderate attacking edge |
+| Transition hold-shape | 2.17–2.17 | 10.5–16.8 | Suppresses own shots without suppressing opponent shots |
+
+Directness enters `_best_pass` in four places: capped-progression
+multiplier, long-pass distance penalty, a second long-pass penalty, and
+the backward-pass penalty above 1.3. Their combined effect is much
+larger than the already-compressed headline multiplier suggests. The
+next calibration step should reduce directness's *secondary* effects
+(long-pass penalties and backward-pass suppression) or make the
+progression term saturate sooner—then repeat this exact diagnostic.
+Expected acceptance check: Directness 2.0 should not double shot volume
+against an identical Balanced opponent over 25 minutes.
+
+### Bugs/limitations discovered in this continuation
+
+1. **Strength not wired into physical duels** (see above).
+2. **Control-arm asymmetry/noise:** identical mirror teams produced a
+   −1.17 goal difference for the nominal “home” side of the boosted
+   fixture in six unboosted control games. xG was near-equal in the
+   larger factor baseline, so this is not yet proof of a home/away
+   physics bug, but future experiments should use paired seeds and
+   swapped orientations.
+3. **Pace/dribbling defensive recovery is too weak** relative to their
+   attacking effects.
+4. **Stamina experiment duration was unsuitable** (25 minutes); no
+   conclusion drawn.
+5. **Controlled/Possession archetype bundles are overly passive** in the
+   current utility model, partly because tempo/build-up/transition
+   settings compound rather than merely flavouring possession.
