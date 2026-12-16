@@ -252,7 +252,11 @@ E-SOURCE shot-telemetry instrumentation committed separately (behaviour-neutral;
    found rebounds/loose recoveries are 35% of shots and 48% of goals,
    ground passes 41%, through balls 0.1% — next investigation target
    is the rebound/second-ball pathway (see `docs/VALIDATION.md`
-   "E-SOURCE").
+   "E-SOURCE"). E-REBOUND pilot (instrumentation only, uncommitted):
+   blocked-shot loose balls are the largest rebound source (165 shots,
+   36 goals in 20 matches); GK parries produce zero rebound shots;
+   most loose episodes are 0.1s micro-contests. Next candidate lever
+   is blocked-shot deflection behaviour, to be A/B-tested in isolation.
 2. **Complete tactical editing UI** — per-player role/duty/instruction
    editors and preset picker in the TUI (engine, presets storage and
    live-apply already exist); formation selection already includes

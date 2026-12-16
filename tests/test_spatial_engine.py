@@ -413,5 +413,52 @@ class ShotTelemetryTests(unittest.TestCase):
         self.assertEqual(match.teams["home"].stats["shots"], 1)
 
 
+class LooseEpisodeTests(unittest.TestCase):
+    """Loose-ball episode telemetry (E-REBOUND, instrumentation only)."""
+
+    def _match(self):
+        home_players, away_players = squads()
+        match = SpatialMatch(home_players, away_players, "Arsenal", "Chelsea",
+                             rng=random.Random(3), duration_minutes=20)
+        return match
+
+    def test_parry_episode_closes_on_claim_with_origin(self):
+        match = self._match()
+        match.ball_pos = (90.0, 34.0)
+        match._make_loose(5.0, 0.0, "away", origin="gk_parry")
+        defender = match.teams["home"].agents[1]
+        defender.pos = (91.0, 34.0)
+        defender.vel = (0.0, 0.0)
+        match.rng = random.Random(1)  # deterministic control roll
+        match._check_loose_claim()
+        self.assertEqual(len(match.loose_episodes), 1)
+        ep = match.loose_episodes[0]
+        self.assertEqual(ep["origin"], "gk_parry")
+        self.assertEqual(ep["outcome"], "recovered")
+        self.assertEqual(ep["recoverer_side"], "home")
+        self.assertEqual(match._receipt_info[id(defender)][3], "gk_parry")
+
+    def test_blocked_shot_episode_origin_preserved(self):
+        match = self._match()
+        match.ball_pos = (88.0, 34.0)
+        match._make_loose(2.0, 1.0, "home", origin="blocked_shot")
+        attacker = match.teams["home"].agents[9]
+        attacker.pos = (89.0, 34.0)
+        attacker.vel = (0.0, 0.0)
+        match.rng = random.Random(1)
+        match._check_loose_claim()
+        self.assertEqual(match.loose_episodes[0]["origin"], "blocked_shot")
+        self.assertEqual(match._classify_shot_source(attacker, False, False), "rebound")
+
+    def test_episode_closes_as_restart_out_of_bounds(self):
+        match = self._match()
+        match.ball_pos = (50.0, 69.0)
+        match._make_loose(0.0, 3.0, "away", origin="clearance")
+        match._check_out_of_bounds()
+        self.assertEqual(len(match.loose_episodes), 1)
+        self.assertEqual(match.loose_episodes[0]["outcome"], "restart")
+        self.assertEqual(match.loose_episodes[0]["origin"], "clearance")
+
+
 if __name__ == "__main__":
     unittest.main()

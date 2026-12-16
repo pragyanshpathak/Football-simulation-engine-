@@ -330,6 +330,52 @@ xG/shot). Recommended next experiment: refine rebound attribution
 creation/clearance distances (E-REBOUND), before any formation
 geometry work (E-FORM).
 
+## E-REBOUND: loose-ball origin pilot (instrumentation only, uncommitted)
+
+Loose episodes are now tagged at creation (`gk_parry`, `blocked_shot`,
+`tackle` contest poke, `clearance`, `other`), closed on recovery,
+restart, or match end with start/recovery positions, travel,
+direction, duration and recoverer identity/role. No gameplay, RNG or
+probability changes — verified again by **20/20 identical
+goals/shots vs the E-SOURCE run** on identical specs (which itself was
+20/20 identical to the V2 baseline).
+
+Scale caveat first: 253 episodes/match are logged, but the median
+episode lasts **0.1s** (one tick) with median travel <1m — most are
+micro-contests (a touch goes loose and is claimed next tick), not
+consequential loose phases. The shot-relevant subset is the 334
+rebound-category shots from E-SOURCE:
+
+| Loose origin of shot | Shots | Goals | xG |
+|---|---:|---:|---:|
+| Blocked shot | **165** | **36** | **47.0** |
+| Other (control-fail/loose pass) | 140 | 31 | 37.4 |
+| Clearance | 28 | 5 | 7.2 |
+| Tackle (contest poke) | 1 | 0 | 0.1 |
+| GK parry | **0** | 0 | 0.0 |
+
+Episode outcomes by origin: gk_parry 320 (56 recovered in play, 264
+restart — parries usually exit play or are collected, and produce
+**zero** rebound shots in this sample); blocked_shot 813 (492
+recovered in play, 321 restart); clearance 1,254 (only 185 recovered
+in play, 1,069 restart); other 2,575; tackle 102.
+
+**Largest measurable source of excessive rebound opportunities:
+blocked shots whose deflection stays loose in the box**
+(165 shots, 36 goals, ≈51% of rebound xG). Tackle pokes and GK parries
+are negligible pathways. The "other" bucket (140 shots) is mostly
+failed controls/interceptions in the final third — second-biggest,
+still unattributed beyond that.
+
+Recommended next isolated experiment (not yet implemented): vary only
+the blocked-shot deflection (velocity/direction on block, and/or
+blocker recovery priority) and measure rebound-shot share on identical
+seeds. Expected risk to watch: suppressing block rebounds may simply
+convert them into saved/missed shots or corners — monitor shots,
+xG, corners and goals together. Records:
+`validation/match_records.jsonl` (E-REBOUND 20, with episodes),
+`validation/esource_run_20.jsonl` (prior telemetry-only run).
+
 ## Continuation: attribute, tactical and factor diagnostics
 
 The previously incomplete experiment phases were subsequently run with

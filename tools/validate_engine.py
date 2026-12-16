@@ -117,6 +117,7 @@ def _run_match(spec):
         "goal_minutes": goal_minutes,
         "scorers": scorers,
         "shots_detail": getattr(result, "shot_telemetry", []),
+        "loose_episodes": getattr(result, "loose_episodes", []),
         "seconds": round(_time.time() - t0, 1),
     }
 
