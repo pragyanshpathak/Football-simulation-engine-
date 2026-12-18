@@ -268,7 +268,11 @@ E-SOURCE shot-telemetry instrumentation committed separately (behaviour-neutral;
    165→71, attacker recovery share 74.7%→42.1%, non-feet shots
    −2.2% — retain-worthy but **uncommitted pending review** (engine
    currently at control 4.5 m/s; candidate records in
-   `validation/feet9_run_20.jsonl`). E-REBOUND pilot (instrumentation only, uncommitted):
+   `validation/feet9_run_20.jsonl`). Re-tested on the E2+E-XG1 baseline
+   (paired n=20): feet rebound shots 132→69, attacker share
+   69.4%→44.5%, non-feet shots −2% — again retain-worthy and now
+   **retained** (9.0 m/s committed locally; records in
+   `validation/feet9_e2_run_20.jsonl`). E-REBOUND pilot (instrumentation only, uncommitted):
    blocked-shot loose balls are the largest rebound source (165 shots,
    36 goals in 20 matches); GK parries produce zero rebound shots;
    most loose episodes are 0.1s micro-contests. Next candidate lever

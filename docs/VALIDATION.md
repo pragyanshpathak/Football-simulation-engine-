@@ -765,3 +765,35 @@ recalibration once placement is retained. Records:
 `validation/e2_candidate_20.jsonl` / `e2_candidate_summary.json`;
 primary records restored to control. **Candidate not committed**
 pending review.
+
+## Feet-block deflection retest on E2 baseline (candidate, pending review)
+
+The earlier 9.0 m/s feet-deflection candidate (pre-E2 engine) was
+re-run paired against the E-XG1 control (identical 20 specs/seeds;
+only the feet-block deflection speed changed, 4.5 → 9.0 m/s toward
+the blocker; in-flight blocks unchanged at ×0.2):
+
+| Metric (20 matches) | Control 4.5 | Candidate 9.0 |
+|---|---:|---:|
+| Goals/match | 5.70 | 4.75 |
+| Shots/match | 47.5 | 43.7 |
+| On-target % | 49.8 | 51.0 |
+| xG/match (xg_post/match) | 9.30 (5.72) | 7.93 (4.80) |
+| Conversion % | 12.0 | 10.9 |
+| Corners/match | 5.80 | 5.45 |
+| Feet episodes (att/def/restart) | 553 (249/110/194) | 486 (134/167/185) |
+| Feet rebound shots/goals/xg_post | 132 / 26 / 24.8 | **69 / 9 / 12.3** |
+| Non-feet shots | 819 | 805 (−2%) |
+
+Paired goals: 8 lower, 6 higher, 6 equal. Attacker recovery share of
+feet loose balls falls 69.4% → 44.5% with median travel 0.5m → 0.9m
+(physically plausible deflection to the blocker, not a dead ball).
+Ground/cross/carry/set-piece shot counts are preserved; strength
+correlation unchanged within noise (0.36 → 0.52, n=20). Verdict:
+**retain-worthy — RETAINED** (subsequently approved and committed
+locally as the E-REBOUND2 checkpoint): consistent with the pre-E2
+experiment (feet rebound shots 165→71 there). The applied change is
+exactly this one line (4.5 → 9.0 m/s toward the blocker); no other
+gameplay mechanism changed. Records:
+`validation/feet9_e2_run_20.jsonl` / `feet9_e2_summary.json`;
+primary records are the E-XG1 control run.

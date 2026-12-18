@@ -1933,7 +1933,7 @@ class SpatialMatch:
                 if opp is not None:
                     dx, dy = opp.pos[0] - carrier.pos[0], opp.pos[1] - carrier.pos[1]
                     dd = math.hypot(dx, dy) or 1.0
-                    self._make_loose(dx / dd * 4.5, dy / dd * 4.5, side, origin="blocked_shot_feet")
+                    self._make_loose(dx / dd * 9.0, dy / dd * 9.0, side, origin="blocked_shot_feet")
                 else:
                     self._make_loose(self.ball_vel[0] * 0.3, self.ball_vel[1] * 0.3, side,
                                      origin="blocked_shot_feet")
