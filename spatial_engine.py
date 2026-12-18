@@ -445,6 +445,9 @@ class SpatialMatch:
         self.last_shot_t: float = -99.0
         # Shot-source telemetry (behaviour-neutral instrumentation).
         self.shot_telemetry: list = []
+        self.reception_telemetry: list = []
+        self._pending_reception: dict = {}
+        self._possession_seq: int = 0
         self.loose_episodes: list = []
         self._loose_episode: dict | None = None
         self._receipt_info: dict = {}
@@ -578,9 +581,24 @@ class SpatialMatch:
             return "carry"
         return "other"
 
+    def _resolve_reception(self, agent: Agent, action: str) -> None:
+        rec = self._pending_reception.pop(id(agent), None)
+        if rec is not None:
+            rec["next_action"] = action
+            rec["action_dt"] = round(self.clock_sec - rec["clock"], 2)
+
+    def _note_possession_side(self, side: str) -> None:
+        """Telemetry: track possession segments incl. restart setters."""
+        if side != self.possession_side:
+            self._possession_seq += 1
+        self.possession_side = side
+
     def _set_owned(self, agent: Agent, decide_delay=None):
         if agent.side != self.possession_side:
             self._counter_until[agent.side] = self.clock_sec + 6.0
+            self._possession_seq += 1
+        if self.owner is not None and self.owner is not agent:
+            self._resolve_reception(self.owner, "turnover")
         self.owner = agent
         self.ball_state = "owned"
         self.pass_info = None
@@ -1121,6 +1139,7 @@ class SpatialMatch:
 
     def _make_pass(self, passer: Agent, receiver: Agent | None, target=None,
                    kind="ground", speed=None):
+        self._resolve_reception(passer, "cross" if kind == "cross" else "pass")
         if target is None and receiver is not None:
             target = receiver.pos
         if target is None:
@@ -1264,6 +1283,36 @@ class SpatialMatch:
                     and self.progress(passer.side, passer.pos[0])
                     > self.progress(recipient.side, recipient.pos[0]))
         self._note_receipt(recipient, kind, _cutback)
+        if kind == "ground":
+            _opp, _od = self._nearest_opponent(recipient)
+            _prog = self.progress(recipient.side, recipient.pos[0])
+            if _opp is None:
+                _rel, _od_val = "level", None
+            else:
+                _od_val = round(_od, 1)
+                _opp_prog = self.progress(recipient.side, _opp.pos[0])
+                _rel = ("goal_side" if _opp_prog > _prog + 2
+                        else "level" if abs(_opp_prog - _prog) <= 2 else "behind")
+            _rec = {
+                "kind": kind,
+                "side": recipient.side, "receiver": recipient.name,
+                "slot": recipient.slot, "role": recipient.role,
+                "x": round(recipient.pos[0], 1), "y": round(recipient.pos[1], 1),
+                "progress": round(_prog, 1),
+                "dist_goal": round(self._dist_to_goal(recipient.side, recipient.pos), 1),
+                "nearest_opp_dist": _od_val,
+                "nearest_opp": (_opp.name if _opp else None),
+                "pressure_relation": _rel,
+                "pressure": ("uncontested" if _od_val is None or _od_val > 4
+                             else "tight" if _od_val <= 2.5 else "contested"),
+                "possession_id": self._possession_seq,
+                "clock": round(self.clock_sec, 2),
+                "minute": round(self.minute, 1),
+                "next_action": None, "action_dt": None,
+            }
+            self.reception_telemetry.append(_rec)
+            self._resolve_reception(recipient, "other")
+            self._pending_reception[id(recipient)] = _rec
         self._set_owned(recipient)
 
     def _cross_arrival(self, info) -> None:
@@ -1364,6 +1413,7 @@ class SpatialMatch:
         return _clamp(xg, 0.01, 0.88)
 
     def _shoot(self, shooter: Agent, header=False, penalty=False, assisted=False):
+        self._resolve_reception(shooter, "shot")
         side = shooter.side
         team = self.teams[side]
         gx, gy = self.goal_point(side)
@@ -1415,6 +1465,7 @@ class SpatialMatch:
                "on_target": abs(ty - gy) <= POST_HALF, "header": bool(header),
                "penalty": bool(penalty), "minute": round(self.minute, 1),
                "preceding": _rec[0] if _rec else None,
+               "possession_id": self._possession_seq,
                "p_on_target": round(_p_on, 4), "xg_post": round(xg * _p_on, 4),
                "loose_origin": (_rec[3] if _rec and len(_rec) > 3 else None),
                "shooter_x": round(shooter.pos[0], 1), "shooter_y": round(shooter.pos[1], 1),
@@ -1431,7 +1482,7 @@ class SpatialMatch:
                           "save_checked": False, "blocked_checked": set(),
                           "telemetry": tel,
                           "on_target": abs(ty - gy) <= POST_HALF}
-        self.possession_side = side
+        self._note_possession_side(side)
         self.last_touch_side = side
         self.last_passer = None
 
@@ -1601,7 +1652,7 @@ class SpatialMatch:
         self.ball_state = "restart"
         self.restart_kind = "kickoff"
         self.restart_timer = delay
-        self.possession_side = side
+        self._note_possession_side(side)
         self.last_touch_side = side
         self.assist_candidate = None
         self.pass_info = None
@@ -1619,7 +1670,7 @@ class SpatialMatch:
         self.ball_state = "restart"
         self.restart_kind = "goalkick"
         self.restart_timer = 1.6
-        self.possession_side = defending_side
+        self._note_possession_side(defending_side)
         self.last_touch_side = defending_side
         self.assist_candidate = None
 
@@ -1642,7 +1693,7 @@ class SpatialMatch:
         self.restart_timer = 1.8
         team.stats["corners"] += 1
         self._corner_until = self.clock_sec + 10.0
-        self.possession_side = attacking_side
+        self._note_possession_side(attacking_side)
         self.last_touch_side = attacking_side
         self.assist_candidate = None
         self.emit("corner", team.name,
@@ -1660,7 +1711,7 @@ class SpatialMatch:
         self.ball_state = "restart"
         self.restart_kind = "throw"
         self.restart_timer = 1.6
-        self.possession_side = side
+        self._note_possession_side(side)
         self.last_touch_side = side
         self.assist_candidate = None
 
@@ -1676,7 +1727,7 @@ class SpatialMatch:
         self.restart_kind = "freekick"
         self._pending_shot_source = ("set_piece", self.clock_sec + 8.0)
         self.restart_timer = 1.4
-        self.possession_side = side
+        self._note_possession_side(side)
         self.last_touch_side = side
         self.assist_candidate = None
 
@@ -1694,7 +1745,7 @@ class SpatialMatch:
         self.restart_kind = "penalty"
         self._pending_shot_source = ("set_piece", self.clock_sec + 8.0)
         self.restart_timer = 1.5
-        self.possession_side = side
+        self._note_possession_side(side)
         self.last_touch_side = side
         self.assist_candidate = None
         self.emit("penalty", team.name,
@@ -1794,6 +1845,7 @@ class SpatialMatch:
         tackler.stats["fouls"] += 1
         team = self.teams[tackler.side]
         team.stats["fouls"] += 1
+        self._resolve_reception(victim, "other")
         label = self.minute_label()
         attack_side = victim.side
         in_box = self._dist_to_goal(attack_side, victim.pos) < 17.0
@@ -1926,6 +1978,7 @@ class SpatialMatch:
         if choice == "shoot" and dist_goal < 38:
             self.assist_candidate = self.last_passer if self.last_passer is not carrier else self.assist_candidate
             if od < 2.2 and self.rng.random() < 0.45:
+                self._resolve_reception(carrier, "shot")
                 # The shot never gets away: blocked at the striker's feet and
                 # deflects away from him toward the blocking defender.
                 self.emit("miss", label_side,
@@ -1956,6 +2009,7 @@ class SpatialMatch:
             self._make_pass(carrier, receiver, target=target, kind=kind)
             return
         # Dribble on: commit to a lane for the next decision window.
+        self._resolve_reception(carrier, "dribble")
         carrier.dribble_target = self._dribble_point(carrier)
         carrier.consec_dribbles += 1
         carrier.decide_in = max(1.2, 5.0 / max(0.6, tac.tempo))
@@ -2308,6 +2362,10 @@ class SpatialMatch:
         self._possession = poss_minutes
 
     def result(self, prediction=None) -> DetailedMatchResult:
+        for _agent_id, _rec in list(self._pending_reception.items()):
+            _rec["next_action"] = _rec.get("next_action") or "other"
+            _rec["action_dt"] = round(self.clock_sec - _rec["clock"], 2)
+        self._pending_reception.clear()
         self._close_loose_episode("unresolved")
         home, away = self.teams["home"], self.teams["away"]
         total_ticks = max(1, self.tick_count)
@@ -2401,4 +2459,5 @@ def simulate_match_spatial(home_players, away_players, home_name="Home", away_na
     result = match.result(prediction)
     result.shot_telemetry = match.shot_telemetry
     result.loose_episodes = match.loose_episodes
+    result.reception_telemetry = match.reception_telemetry
     return result

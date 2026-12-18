@@ -511,5 +511,70 @@ class OnTargetProbabilityTests(unittest.TestCase):
         self.assertNotEqual(match.rng.getstate(), state_before)
 
 
+class ReceptionTelemetryTests(unittest.TestCase):
+    """Ground-pass reception telemetry is behaviour-neutral."""
+
+    def _setup(self):
+        home_players, away_players = squads()
+        match = SpatialMatch(home_players, away_players, "Arsenal", "Chelsea",
+                             rng=random.Random(1), duration_minutes=20)
+        passer = match.teams["home"].agents[5]
+        receiver = match.teams["home"].agents[9]
+        passer.pos = (60.0, 34.0)
+        passer.vel = (0.0, 0.0)
+        receiver.pos = (70.0, 34.0)
+        receiver.vel = (0.0, 0.0)
+        for a in match.teams["away"].agents:
+            if a.slot != "GK":
+                a.active = False
+        match.ball_state = "pass"
+        match.possession_side = "home"
+        match.pass_info = {"from": passer, "receiver": receiver,
+                           "target": receiver.pos, "speed": 16.0,
+                           "quality": 0.97, "kind": "ground",
+                           "attempted": set(), "t": 0.0}
+        return match, passer, receiver
+
+    def test_ground_reception_recorded_with_uncontested_pressure(self):
+        match, _passer, receiver = self._setup()
+        match._pass_arrival()
+        self.assertEqual(len(match.reception_telemetry), 1)
+        rec = match.reception_telemetry[0]
+        self.assertEqual(rec["receiver"], receiver.name)
+        self.assertEqual(rec["kind"], "ground")
+        self.assertGreater(rec["nearest_opp_dist"], 4.0)
+        self.assertEqual(rec["pressure"], "uncontested")
+        self.assertIsNone(rec["next_action"])
+
+    def test_pass_resolves_reception_next_action(self):
+        match, _passer, receiver = self._setup()
+        match._pass_arrival()
+        mate = match.teams["home"].agents[10]
+        mate.pos = (80.0, 34.0)
+        mate.active = True
+        match._make_pass(receiver, mate, kind="ground")
+        rec = match.reception_telemetry[0]
+        self.assertEqual(rec["next_action"], "pass")
+        self.assertIsNotNone(rec["action_dt"])
+
+    def test_shot_resolves_reception_same_possession(self):
+        match, _passer, receiver = self._setup()
+        match._pass_arrival()
+        rec = match.reception_telemetry[0]
+        match._shoot(receiver)
+        self.assertEqual(rec["next_action"], "shot")
+        tel = match.shot_telemetry[-1]
+        self.assertEqual(tel["possession_id"], rec["possession_id"])
+
+    def test_reception_telemetry_deterministic(self):
+        def run_once():
+            m, _p, _r = self._setup()
+            m._pass_arrival()
+            return [(x["receiver"], x["nearest_opp_dist"], x["possession_id"])
+                    for x in m.reception_telemetry]
+
+        self.assertEqual(run_once(), run_once())
+
+
 if __name__ == "__main__":
     unittest.main()

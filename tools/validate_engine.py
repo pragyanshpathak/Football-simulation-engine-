@@ -96,6 +96,25 @@ def _run_match(spec):
             except Exception:
                 pass
     scorers = [[side, scorer.get("name", "")] for side, scorer, _a in result.scorer_records]
+    _recs_tel = getattr(result, "reception_telemetry", [])
+    _shot_min = {}
+    for _s in getattr(result, "shot_telemetry", []):
+        _k = (_s.get("side"), _s.get("possession_id"))
+        _shot_min[_k] = min(_shot_min.get(_k, 1e9), _s.get("minute", 1e9))
+    _rec_counts = {}
+    _leads = 0
+    for _r in _recs_tel:
+        _prog = _r["progress"]
+        _zone = ("0-35" if _prog < 35 else "35-55" if _prog < 55 else
+                 "55-70" if _prog < 70 else "70-85" if _prog < 85 else "85+")
+        _od = _r["nearest_opp_dist"]
+        _odb = ("none" if _od is None else "0-2.5" if _od <= 2.5 else
+                "2.5-4" if _od <= 4 else "4-7" if _od <= 7 else "7+")
+        _key = f"{_zone}|{_odb}|{_r.get('next_action')}"
+        _rec_counts[_key] = _rec_counts.get(_key, 0) + 1
+        _sk = (_r["side"], _r["possession_id"])
+        if _sk in _shot_min and _shot_min[_sk] >= _r["minute"] - 0.01:
+            _leads += 1
     return {
         **spec,
         "goals_h": result.home_goals, "goals_a": result.away_goals,
@@ -118,6 +137,9 @@ def _run_match(spec):
         "scorers": scorers,
         "shots_detail": getattr(result, "shot_telemetry", []),
         "loose_episodes": getattr(result, "loose_episodes", []),
+        "reception_summary": _rec_counts,
+        "receptions_total": len(_recs_tel),
+        "receptions_leading_to_shot": _leads,
         "seconds": round(_time.time() - t0, 1),
     }
 

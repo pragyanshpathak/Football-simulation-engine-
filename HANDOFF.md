@@ -272,7 +272,11 @@ E-SOURCE shot-telemetry instrumentation committed separately (behaviour-neutral;
    (paired n=20): feet rebound shots 132→69, attacker share
    69.4%→44.5%, non-feet shots −2% — again retain-worthy and now
    **retained** (9.0 m/s committed locally; records in
-   `validation/feet9_e2_run_20.jsonl`). E-REBOUND pilot (instrumentation only, uncommitted):
+   `validation/feet9_e2_run_20.jsonl`). E-GROUND2 reception telemetry
+   (instrumentation only, uncommitted): 1,734 ground receptions/match,
+   52% at progress 70–85m with 71% uncontested at first touch —
+   final-third receivers are routinely free; see `docs/VALIDATION.md`.
+   E-REBOUND pilot (instrumentation only, uncommitted):
    blocked-shot loose balls are the largest rebound source (165 shots,
    36 goals in 20 matches); GK parries produce zero rebound shots;
    most loose episodes are 0.1s micro-contests. Next candidate lever

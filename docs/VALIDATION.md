@@ -614,6 +614,51 @@ sample (n=12 per condition); a checkpointed larger batch is still
 required before claiming the ≈26 shots / 2–3 goals target is met.
 Records: `validation/factor_diagnostics.json` (post-fix),
 `validation/factor_diagnostics_pre_fix.json` (pre-fix, same seeds).
+
+## E-GROUND2 reception telemetry (instrumentation only, uncommitted)
+
+Ground-pass receptions are now recorded (receiver, progress/lateral,
+nearest-opponent distance/identity, goal-side/level/behind,
+possession id, next action + time-to-action) with harness-side
+aggregation by zone × pressure × next-action to bound JSONL growth.
+Verified behaviour-neutral: **20/20 identical goals/shots vs the
+feet9 E2 control** on identical specs (the first comparison against
+the pre-feet E-XG1 records differed, as expected — different engine).
+
+20-match findings (34,682 receptions, 1,734/match):
+
+- **52.4% of ground receptions land at progress 70–85m**, where
+  **71.0% are uncontested** (nearest defender >4m at first touch);
+  overall only 2.0% of receptions have a defender within 2.5m.
+- Next action after reception: pass 68.4%, dribble 28.3% (9,368 of
+  them in the progress 70–85 zone), turnover just 2.4%, cross 0.7%,
+  shot 4 recorded (most shots follow a further action).
+- 9.5% of receptions lead to a shot in the same possession.
+- Zone 85m+ receptions are almost nonexistent (35 total): attacks
+  stall at the box edge and proceed by dribble/shot, not by receiving
+  behind the line.
+
+Interpretation: final-third receivers routinely control the ball
+with metres of space because goalside marks sit 14–18% of the way to
+goal from the receiver and zonal coverage leaves the 70–85m band
+lightly pressed. Records: `validation/reception_run_20.jsonl` /
+`reception_summary.json`; primary records restored to the feet9
+control run. **Uncommitted pending review.**
+
+**Audit (pre-checkpoint):** possession-id creation was audited —
+restart setters (`_kickoff`, `_goal_kick`, `_corner`, `_throw_in`,
+`_free_kick`, `_penalty`) assigned `possession_side` directly without
+incrementing `_possession_seq`, so ids could carry across genuine
+changes (e.g. goal → kickoff). Fixed telemetry-only via
+`_note_possession_side` used by all restart setters; fouls now resolve
+the victim's pending reception (`other`), and re-receipt resolves any
+stale pending entry. Aggregate counts reconciled exactly before and
+after (34,682 = 34,682); unresolved `next_action=None` fell 3 → 0. An
+initial helper implementation recursed infinitely (caught by targeted
+tests, fixed) — the identical-outcome comparison was then re-run and
+still shows **20/20 identical** vs the feet9 control (records in
+`validation/reception2_run_20.jsonl`). No gameplay/RNG/tick-order
+changes: diff vs HEAD is telemetry additions only.
 Regression tests added first (directness utility deltas, second-presser
 lane geometry, presser recovery speed — all red before, green after).
 Suite re-run after the fixes and two test-hygiene corrections
