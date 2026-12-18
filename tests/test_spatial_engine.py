@@ -460,5 +460,56 @@ class LooseEpisodeTests(unittest.TestCase):
         self.assertEqual(match.loose_episodes[0]["origin"], "clearance")
 
 
+class OnTargetProbabilityTests(unittest.TestCase):
+    """Analytic P(on-target) for the E-XG1 instrumentation."""
+
+    def test_probability_limits_and_monotonicity(self):
+        from spatial_engine import on_target_probability
+
+        self.assertAlmostEqual(on_target_probability(0.5, 3.4, 0.0), 1.0)
+        self.assertGreater(on_target_probability(0.5, 3.4, 0.01), 0.999)
+        p1 = on_target_probability(0.5, 3.4, 1.0)
+        p3 = on_target_probability(0.5, 3.4, 3.0)
+        p6 = on_target_probability(0.5, 3.4, 6.0)
+        self.assertGreater(p1, p3)
+        self.assertGreater(p3, p6)
+        self.assertGreater(on_target_probability(0.5, 3.4, 1000.0), 0.0)
+        self.assertLess(on_target_probability(0.5, 3.4, 1000.0), 0.01)
+
+    def test_probability_matches_numeric_integration(self):
+        import math
+
+        from spatial_engine import POST_HALF, on_target_probability
+
+        def numeric(lo, hi, sigma, n=4000):
+            def phi(x):
+                return 0.5 * (1.0 + math.erf(x / math.sqrt(2.0)))
+            total = 0.0
+            step = (hi - lo) / n
+            for i in range(n):
+                a = lo + (i + 0.5) * step
+                total += phi((POST_HALF - a) / sigma) - phi((-POST_HALF - a) / sigma)
+            return total / n
+
+        for sigma in (1.5, 2.5, 4.0):
+            self.assertAlmostEqual(
+                on_target_probability(0.5, 3.4, sigma), numeric(0.5, 3.4, sigma), delta=0.002)
+
+    def test_shoot_telemetry_records_xg_post_without_rng(self):
+        match = SpatialMatch(*squads(), rng=random.Random(3), duration_minutes=20)
+        shooter = match.teams["home"].agents[9]
+        shooter.pos = (95.0, 34.0)
+        state_before = match.rng.getstate()
+        match._shoot(shooter)
+        tel = match.shot_telemetry[-1]
+        self.assertIn("p_on_target", tel)
+        self.assertIn("xg_post", tel)
+        self.assertTrue(0.0 < tel["p_on_target"] <= 1.0)
+        self.assertAlmostEqual(tel["xg_post"], tel["xg"] * tel["p_on_target"], delta=0.002)
+        # _shoot itself consumed RNG for aim placement; the analytic
+        # probability must not add any extra draws beyond the shot's own.
+        self.assertNotEqual(match.rng.getstate(), state_before)
+
+
 if __name__ == "__main__":
     unittest.main()

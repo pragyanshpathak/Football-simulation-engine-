@@ -48,6 +48,31 @@ def _clamp(v, lo, hi):
     return max(lo, min(hi, v))
 
 
+def on_target_probability(aim_lo: float, aim_hi: float, sigma: float) -> float:
+    """Analytic P(|aim + N(0,sigma)| <= POST_HALF) for aim ~ U(aim_lo, aim_hi).
+
+    Closed form via erf (antiderivative of the normal CDF); pure
+    function — consumes no RNG. Used for E-XG1 xg_post instrumentation
+    only; gameplay decisions keep using the geometry xG.
+    """
+    c = POST_HALF
+    if sigma <= 0:
+        overlap = max(0.0, min(aim_hi, c) - aim_lo) if aim_lo < c else 0.0
+        return _clamp(overlap / (aim_hi - aim_lo), 0.0, 1.0) if aim_hi > aim_lo else 0.0
+    sqrt2 = math.sqrt(2.0)
+    root_2pi = math.sqrt(2.0 * math.pi)
+
+    def cdf(x):
+        return 0.5 * (1.0 + math.erf(x / sqrt2))
+
+    def antideriv(u):  # ∫Φ(u)du = uΦ(u) + φ(u)
+        return u * cdf(u) + math.exp(-u * u / 2.0) / root_2pi
+
+    term1 = sigma * (antideriv((c - aim_lo) / sigma) - antideriv((c - aim_hi) / sigma))
+    term2 = sigma * (antideriv((-c - aim_lo) / sigma) - antideriv((-c - aim_hi) / sigma))
+    return _clamp((term1 - term2) / (aim_hi - aim_lo), 0.0, 1.0)
+
+
 def _derived_attrs(player: dict) -> dict:
     """Deterministic sub-attributes from name hash + position group + OVR."""
     rating = float(player.get("rating", 70) or 70)
@@ -1382,16 +1407,20 @@ class SpatialMatch:
         _ang = math.degrees(math.atan2(abs(_v1[0] * _v2[1] - _v1[1] * _v2[0]),
                                        max(0.01, _v1[0] * _v2[0] + _v1[1] * _v2[1])))
         _rec = self._receipt_info.get(id(shooter))
+        _p_on = (on_target_probability(2.2, 3.3, 0.0) if penalty
+                 else on_target_probability(0.5, 3.4, err_std))
         tel = {"source": _source, "side": side, "slot": shooter.slot,
                "role": shooter.role, "dist": round(dist, 1),
                "angle_deg": round(_ang, 1), "xg": round(xg, 3),
                "on_target": abs(ty - gy) <= POST_HALF, "header": bool(header),
                "penalty": bool(penalty), "minute": round(self.minute, 1),
                "preceding": _rec[0] if _rec else None,
+               "p_on_target": round(_p_on, 4), "xg_post": round(xg * _p_on, 4),
                "loose_origin": (_rec[3] if _rec and len(_rec) > 3 else None),
                "shooter_x": round(shooter.pos[0], 1), "shooter_y": round(shooter.pos[1], 1),
                "outcome": "unresolved"}
         self.shot_telemetry.append(tel)
+        team.stats["xg_post"] = team.stats.get("xg_post", 0.0) + xg * _p_on
         team.stats[f"shot_src_{_source}"] = team.stats.get(f"shot_src_{_source}", 0) + 1
         self.ball_state = "shot"
         self.owner = None

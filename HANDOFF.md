@@ -252,11 +252,13 @@ E-SOURCE shot-telemetry instrumentation committed separately (behaviour-neutral;
    found rebounds/loose recoveries are 35% of shots and 48% of goals,
    ground passes 41%, through balls 0.1% — next investigation target
    is the rebound/second-ball pathway (see `docs/VALIDATION.md`
-   "E-SOURCE"). E2 placement candidate (distance/pressure-scaled
-   error, paired n=20: on-target 71%→50%, goals −23%, shots preserved,
-   corners doubled) is retain-worthy but **uncommitted pending review**
-   — engine currently at control placement; candidate records in
-   `validation/e2_candidate_20.jsonl`. Blocked-shot split (instrumentation, identical
+   "E-SOURCE"). E2 placement scaling (distance/pressure-scaled error)
+   was approved, retained and committed (`0264d16`): paired n=20
+   on-target 71%→50%, goals −23%, shots preserved, corners doubled.
+   E-XG1 instrumentation (uncommitted): analytic `xg_post` recorded
+   per shot; Σxg_post 114.3 vs 114 goals on identical specs
+   (20/20 outcomes unchanged) — recorded xG was pre-placement chance
+   quality consumed as post-placement probability. Blocked-shot split (instrumentation, identical
    outcomes) then showed all blocked-origin rebound shots come from
    *feet*-blocks (165 shots/36 goals), while in-flight blocks yield
    zero attacker recoveries; A1 tested in-flight deflection velocity

@@ -696,6 +696,32 @@ progression. Records: `validation/e1_candidate_20.jsonl` /
 `e1_candidate_summary.json`; primary records restored to control.
 This section is uncommitted pending review.
 
+## E-XG1 post-placement xG instrumentation (uncommitted, pending review)
+
+Analytic `P(on-target)` (erf closed form over the actual aim/error
+distribution, no RNG) is now recorded per shot as `xg_post = xg ×
+P(on-target)` in telemetry and team stats, alongside the unchanged
+geometry xG used by every gameplay decision (shooting gate, GK save
+roll, decisions). Verified behaviour-neutral: **20/20 identical
+goals/shots vs the E2 candidate run** on identical specs.
+
+Calibration on those 20 matches (951 shots): Σxg 186.1 vs Σxg_post
+**114.3 vs 114 goals (ratio 1.00)**. By distance bucket goals/xg_post:
+6–11m 0.97, 12–17m 1.02, 18–23m 0.93, 24–29m 1.00. By xg_post bucket:
+0.94–1.23. By source: ground 0.94, rebound 1.05, cross 0.91, carry
+0.72, set_piece 1.58 (small n). `p_on_target` range in sample
+0.30–0.72; no penalty shots occurred, so the σ=0 penalty path
+(P=1.0) is unit-tested only. Conclusion: recorded xG was a pre-shot
+chance-quality measure consumed as a post-placement probability with
+P(on-target)≈0.8 baked into the GK constant; xg_post is the correctly
+calibrated scoring probability, while chance *quality* itself
+(≈5.7 xg_post/match vs ~2.7 real) remains inflated by creation volume.
+Records: `validation/exg1_run_20.jsonl` / `exg1_summary.json`.
+Checkpoint: E-XG1 retained and committed locally (not pushed) after
+the complete suite passed with it in place —
+`python -m unittest discover -s tests`: **204 tests OK** (both
+engines, pilots, auction, player-data, bugfix regressions).
+
 ## E2 placement experiment (distance/pressure-scaled error, verdict: ACCEPT-worthy, uncommitted)
 
 Unit check first: `dist` is metres to goal centre (shot range

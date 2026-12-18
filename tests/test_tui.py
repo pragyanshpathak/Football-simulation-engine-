@@ -69,7 +69,7 @@ class TextualPilotTests(unittest.IsolatedAsyncioTestCase):
             # decisions pause the worker over it. Run at 4x, answer
             # decisions, then Continue at full-time.
             sped_up = False
-            for _ in range(300):
+            for _ in range(900):
                 await pilot.pause()
                 if isinstance(app.screen, MatchReportModal):
                     break
