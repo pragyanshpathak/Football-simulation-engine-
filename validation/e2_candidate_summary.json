@@ -1,0 +1,117 @@
+{
+  "matches": 20,
+  "goals_per_match": {
+    "mean": 5.7,
+    "median": 4.5,
+    "p10": 0,
+    "p90": 13,
+    "p99": 13,
+    "max": 16
+  },
+  "goal_buckets": {
+    "6-7": 3,
+    "0-1": 4,
+    "4-5": 5,
+    "8-9": 2,
+    "2-3": 2,
+    "10+": 4
+  },
+  "extreme_10plus_freq": 0.2,
+  "extreme_examples": [
+    {
+      "idx": 12,
+      "seed": 1012,
+      "home": "Hull City",
+      "away": "Everton",
+      "score": "1-15",
+      "shots": 102
+    },
+    {
+      "idx": 6,
+      "seed": 1006,
+      "home": "Leeds United",
+      "away": "Brighton",
+      "score": "3-10",
+      "shots": 85
+    },
+    {
+      "idx": 9,
+      "seed": 1009,
+      "home": "Brentford",
+      "away": "Manchester City",
+      "score": "6-7",
+      "shots": 130
+    },
+    {
+      "idx": 17,
+      "seed": 1017,
+      "home": "Leeds United",
+      "away": "Hull City",
+      "score": "10-0",
+      "shots": 108
+    }
+  ],
+  "shots_per_match": {
+    "mean": 47.55,
+    "median": 41.0,
+    "p10": 6,
+    "p90": 102,
+    "p99": 108,
+    "max": 130
+  },
+  "on_target_pct": 49.8,
+  "conversion_pct_of_shots": 12.0,
+  "xg_per_match": {
+    "mean": 9.3,
+    "median": 8.75,
+    "p10": 1.19,
+    "p90": 18.46,
+    "p99": 18.91,
+    "max": 25.259999999999998
+  },
+  "possession_home_mean": 51.9,
+  "pass_completion_pct": 78.3,
+  "fouls_per_match": {
+    "mean": 10.95,
+    "median": 10.0,
+    "p10": 6,
+    "p90": 16,
+    "p99": 18,
+    "max": 24
+  },
+  "yellows_per_match": {
+    "mean": 1.85,
+    "median": 2.0,
+    "p10": 0,
+    "p90": 3,
+    "p99": 4,
+    "max": 4
+  },
+  "reds_per_match": {
+    "mean": 0.15,
+    "median": 0.0,
+    "p10": 0,
+    "p90": 1,
+    "p99": 1,
+    "max": 1
+  },
+  "corners_per_match": {
+    "mean": 5.8,
+    "median": 5.0,
+    "p10": 0,
+    "p90": 12,
+    "p99": 16,
+    "max": 21
+  },
+  "saves_per_match": {
+    "mean": 18,
+    "median": 14.0,
+    "p10": 2,
+    "p90": 35,
+    "p99": 40,
+    "max": 59
+  },
+  "home_win_pct": 45.0,
+  "draw_pct": 20.0,
+  "avg_seconds_per_match": 21.4
+}

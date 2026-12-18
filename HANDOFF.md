@@ -252,13 +252,21 @@ E-SOURCE shot-telemetry instrumentation committed separately (behaviour-neutral;
    found rebounds/loose recoveries are 35% of shots and 48% of goals,
    ground passes 41%, through balls 0.1% — next investigation target
    is the rebound/second-ball pathway (see `docs/VALIDATION.md`
-   "E-SOURCE"). Blocked-shot split (instrumentation, identical
+   "E-SOURCE"). E2 placement candidate (distance/pressure-scaled
+   error, paired n=20: on-target 71%→50%, goals −23%, shots preserved,
+   corners doubled) is retain-worthy but **uncommitted pending review**
+   — engine currently at control placement; candidate records in
+   `validation/e2_candidate_20.jsonl`. Blocked-shot split (instrumentation, identical
    outcomes) then showed all blocked-origin rebound shots come from
    *feet*-blocks (165 shots/36 goals), while in-flight blocks yield
    zero attacker recoveries; A1 tested in-flight deflection velocity
    0.20→0.08 on identical seeds and was rejected (goals 149→158,
-   shots 969→1,017) and reverted. Next candidate: feet-block
-   deflection speed toward the blocker (4.5→9.0 m/s), same protocol. E-REBOUND pilot (instrumentation only, uncommitted):
+   shots 969→1,017) and reverted. Feet-block deflection speed
+   4.5→9.0 m/s was then paired-tested (n=20): feet rebound shots
+   165→71, attacker recovery share 74.7%→42.1%, non-feet shots
+   −2.2% — retain-worthy but **uncommitted pending review** (engine
+   currently at control 4.5 m/s; candidate records in
+   `validation/feet9_run_20.jsonl`). E-REBOUND pilot (instrumentation only, uncommitted):
    blocked-shot loose balls are the largest rebound source (165 shots,
    36 goals in 20 matches); GK parries produce zero rebound shots;
    most loose episodes are 0.1s micro-contests. Next candidate lever

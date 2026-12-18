@@ -1361,6 +1361,7 @@ class SpatialMatch:
         err_std = _clamp(3.4 - finishing * 0.022 - (shooter.eff("composure") - 70) * 0.008, 1.5, 4.2)
         if header:
             err_std *= 1.35
+        err_std *= (1.0 + dist / 30.0) * (1.0 + 0.5 * pressure)
         ty = gy + aim_sign * self.rng.uniform(0.5, 3.4) + self.rng.gauss(0, err_std)
         if penalty:
             ty = gy + aim_sign * self.rng.uniform(2.2, 3.3)
