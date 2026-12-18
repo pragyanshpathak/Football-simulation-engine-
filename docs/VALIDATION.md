@@ -842,3 +842,77 @@ exactly this one line (4.5 → 9.0 m/s toward the blocker); no other
 gameplay mechanism changed. Records:
 `validation/feet9_e2_run_20.jsonl` / `feet9_e2_summary.json`;
 primary records are the E-XG1 control run.
+
+## E-MARK2 fixed 1.5m goalside offset (rejected)
+
+Replacing all three proportional mark offsets (CB 0.18, priority/zonal
+0.14) with a fixed 1.5m goalside offset was paired-tested on identical
+20 specs against the feet9/E-XG1 control. Reception pressure improves
+as intended (final-third uncontested share 71% → 18%, median marker
+lag ~1m), but creation *redistributes* rather than improving: total
+shots 969→710 (−27% in the earlier 20-match pilot composition; batch
+43.7→35.5/match), crosses collapse (182→51 shots), carries surge
+(57→125), rebounds rise (179→239 in batch records), goals are
+unchanged (4.75→4.70/match, paired 8 lower / 9 higher / 3 equal in
+the pre-E2 comparison; flat in the E2 retest), and HighPress shot
+volume collapses (51.5→7.8/match in the small archetype sample).
+**Verdict: reject** — tight-everywhere marking suppresses legitimate
+pattern play and distorts archetypes. Reverted completely; engine
+byte-identical to `c530c7b`. Narrower follow-up candidate if pursued:
+fixed offset for CB marks only, or fixing CB/zonal duplicate marking
+(42% of final-third receptions double-marked — see E-MARK1 audit).
+Records: `validation/emark2_run_20.jsonl` /
+`emark2_summary.json`.
+
+## E-MARK3 shared marking tracker (rejected)
+
+One shared `assigned`/`used_defenders` tracker across priority → CB →
+zonal marking (pressers excluded from marking pools; offsets, radii,
+channels and precedence otherwise unchanged), regression-tested first
+(two-CB split, single-forward, priority-vs-CB, fallback, weak-side,
+determinism — red before, green after), then paired on identical
+20 specs vs the feet9 control. Pilot assignment sampling showed
+coverage broadening as intended (unmarked final-third receivers
+~10% → ~1–3%), but full-match outcomes worsened: goals
+4.75 → 6.80/match, shots 43.7 → 53.2, xg_post 4.80 → 6.20, crosses
+182 → 255 shots, rebounds 179 → 254 (paired goals: 6 lower /
+10 higher / 4 equal). Removing the second CB from the lead striker
+opened him up more than the freed coverage elsewhere gained.
+**Verdict: reject** — mechanism and tests removed; engine
+byte-identical to `c530c7b`. Records preserved as
+`validation/emark3_run_20.jsonl` / `emark3_summary.json`.
+Duplicate marking is apparently load-bearing against elite strikers
+in this engine; any future attempt should be narrower (e.g. only
+prevent CB+CB duplication, keep CB+zonal overlap).
+
+## E-MARK3B CB-only deduplication (rejected)
+
+Only the CB loop changed: each CB takes the nearest eligible forward
+not already selected by an earlier CB (pressers skipped); zonal and
+priority systems untouched. Regression tests written first
+(two-CB split, single-forward, three-CB, wide pair, priority
+precedence, determinism — red before, green after). Pilot assignment
+sampling: CB+CB duplicate combos collapsed (4,081 → 416 samples),
+but full-match paired results (n=20, identical specs vs feet9
+control) failed the acceptance criteria:
+
+| Metric | Control | E-MARK3B |
+|---|---:|---:|
+| Goals/match | 4.75 | 4.00 (paired 9 lower / 5 higher / 6 equal) |
+| Shots/match | 43.7 | 35.2 |
+| xg_post/match | 4.80 | 3.88 |
+| Cross shots | 182 | 222 (share 18.7% → 31.5%, +12.8pp) |
+| Ground shots | 391 | 237 |
+| Final-third receptions uncontested | 71.0% | **83.0%** |
+
+Freeing the second CB opens the lead striker (single-marked now):
+final-third receptions get *freer*, creation shifts wide into
+crosses, and shot volume falls 19% for the wrong reason in several
+archetypes. **Verdict: reject** — mechanism and tests removed,
+engine byte-identical to `c530c7b`. Records preserved as
+`validation/emark3b_run_20.jsonl` / `emark3b_summary.json`.
+Lesson across E-MARK1/2/3/3B: this engine's excess creation is not
+primarily a marking-assignment problem; duplicate coverage is
+load-bearing, and tightening marks redistributes rather than reduces
+chances. Remaining levers are possession volume/circulation and
+formation geometry (E-FORM), still untested.

@@ -1,0 +1,109 @@
+{
+  "matches": 20,
+  "goals_per_match": {
+    "mean": 4.75,
+    "median": 4.0,
+    "p10": 0,
+    "p90": 10,
+    "p99": 10,
+    "max": 15
+  },
+  "goal_buckets": {
+    "4-5": 5,
+    "0-1": 6,
+    "2-3": 2,
+    "6-7": 2,
+    "10+": 3,
+    "8-9": 2
+  },
+  "extreme_10plus_freq": 0.15,
+  "extreme_examples": [
+    {
+      "idx": 9,
+      "seed": 1009,
+      "home": "Brentford",
+      "away": "Manchester City",
+      "score": "4-11",
+      "shots": 107
+    },
+    {
+      "idx": 6,
+      "seed": 1006,
+      "home": "Leeds United",
+      "away": "Brighton",
+      "score": "1-9",
+      "shots": 77
+    },
+    {
+      "idx": 17,
+      "seed": 1017,
+      "home": "Leeds United",
+      "away": "Hull City",
+      "score": "10-0",
+      "shots": 113
+    }
+  ],
+  "shots_per_match": {
+    "mean": 43.7,
+    "median": 38.0,
+    "p10": 6,
+    "p90": 94,
+    "p99": 107,
+    "max": 113
+  },
+  "on_target_pct": 51.0,
+  "conversion_pct_of_shots": 10.9,
+  "xg_per_match": {
+    "mean": 7.93,
+    "median": 7.275,
+    "p10": 1.19,
+    "p90": 16.58,
+    "p99": 19.7,
+    "max": 20.78
+  },
+  "possession_home_mean": 52.4,
+  "pass_completion_pct": 78.1,
+  "fouls_per_match": {
+    "mean": 11,
+    "median": 10.5,
+    "p10": 4,
+    "p90": 17,
+    "p99": 18,
+    "max": 27
+  },
+  "yellows_per_match": {
+    "mean": 1.75,
+    "median": 2.0,
+    "p10": 0,
+    "p90": 3,
+    "p99": 4,
+    "max": 5
+  },
+  "reds_per_match": {
+    "mean": 0.15,
+    "median": 0.0,
+    "p10": 0,
+    "p90": 1,
+    "p99": 1,
+    "max": 1
+  },
+  "corners_per_match": {
+    "mean": 5.45,
+    "median": 4.5,
+    "p10": 0,
+    "p90": 13,
+    "p99": 13,
+    "max": 14
+  },
+  "saves_per_match": {
+    "mean": 17.55,
+    "median": 15.0,
+    "p10": 1,
+    "p90": 31,
+    "p99": 49,
+    "max": 50
+  },
+  "home_win_pct": 40.0,
+  "draw_pct": 20.0,
+  "avg_seconds_per_match": 18.8
+}

@@ -276,6 +276,21 @@ E-SOURCE shot-telemetry instrumentation committed separately (behaviour-neutral;
    (instrumentation only, uncommitted): 1,734 ground receptions/match,
    52% at progress 70–85m with 71% uncontested at first touch —
    final-third receivers are routinely free; see `docs/VALIDATION.md`.
+   E-MARK3 shared marking tracker (priority→CB→zonal single assignment
+   set) was paired-tested (n=20): coverage broadened but goals rose
+   4.75→6.80/match and shots 43.7→53.2 — **rejected and reverted**;
+   duplicate marking is apparently load-bearing against elite
+   strikers here. The narrower CB-only variant (E-MARK3B) was then
+   tried: CB+CB duplicates collapsed but final-third receptions got
+   freer (uncontested 71%→83%), creation shifted wide (cross share
+   +13pp) and goals fell only via volume — **also rejected and
+   reverted**. Marking-assignment changes in any form tested so far
+   redistribute rather than reduce creation. E-MARK2 then tried a fixed 1.5m goalside offset for all marks:
+   reception pressure improved (uncontested 71%→18% in the final
+   third) but creation redistributed (carries/rebounds up, crosses
+   and HighPress volume collapsed, goals unchanged) — **rejected
+   and reverted**; narrower candidate remains CB-only fixed offset
+   or the duplicate-marking fix (42% double-marked).
    E-REBOUND pilot (instrumentation only, uncommitted):
    blocked-shot loose balls are the largest rebound source (165 shots,
    36 goals in 20 matches); GK parries produce zero rebound shots;
