@@ -1,0 +1,93 @@
+{
+  "matches": 20,
+  "goals_per_match": {
+    "mean": 4.45,
+    "median": 4.0,
+    "p10": 0,
+    "p90": 9,
+    "p99": 9,
+    "max": 13
+  },
+  "goal_buckets": {
+    "2-3": 3,
+    "0-1": 6,
+    "4-5": 3,
+    "6-7": 3,
+    "8-9": 4,
+    "10+": 1
+  },
+  "extreme_10plus_freq": 0.05,
+  "extreme_examples": [
+    {
+      "idx": 12,
+      "seed": 1012,
+      "home": "Hull City",
+      "away": "Everton",
+      "score": "2-11",
+      "shots": 93
+    }
+  ],
+  "shots_per_match": {
+    "mean": 42.8,
+    "median": 37.5,
+    "p10": 5,
+    "p90": 93,
+    "p99": 95,
+    "max": 116
+  },
+  "on_target_pct": 50.6,
+  "conversion_pct_of_shots": 10.4,
+  "xg_per_match": {
+    "mean": 7.89,
+    "median": 7.745,
+    "p10": 0.52,
+    "p90": 16.8,
+    "p99": 17.419999999999998,
+    "max": 20.01
+  },
+  "possession_home_mean": 52.1,
+  "pass_completion_pct": 78.3,
+  "fouls_per_match": {
+    "mean": 10.9,
+    "median": 10.0,
+    "p10": 4,
+    "p90": 16,
+    "p99": 19,
+    "max": 24
+  },
+  "yellows_per_match": {
+    "mean": 1.95,
+    "median": 1.5,
+    "p10": 0,
+    "p90": 4,
+    "p99": 4,
+    "max": 5
+  },
+  "reds_per_match": {
+    "mean": 0.2,
+    "median": 0.0,
+    "p10": 0,
+    "p90": 1,
+    "p99": 1,
+    "max": 1
+  },
+  "corners_per_match": {
+    "mean": 4.5,
+    "median": 4.0,
+    "p10": 0,
+    "p90": 10,
+    "p99": 12,
+    "max": 12
+  },
+  "saves_per_match": {
+    "mean": 17.2,
+    "median": 15.0,
+    "p10": 2,
+    "p90": 32,
+    "p99": 34,
+    "max": 50
+  },
+  "home_win_pct": 40.0,
+  "draw_pct": 20.0,
+  "avg_seconds_per_match": 36.8
+}

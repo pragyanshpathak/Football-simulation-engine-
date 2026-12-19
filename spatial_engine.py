@@ -813,6 +813,43 @@ class SpatialMatch:
                     assigned.add(id(target_o))
                     marks[id(d)] = (target_o.pos[0] + (own_gx - target_o.pos[0]) * 0.14,
                                     target_o.pos[1] + (own_gy - target_o.pos[1]) * 0.14)
+            # E-LINE4 defensive-line floor reference (Option C): median
+            # progress of the deepest DEF subgroup's zonal targets.
+            # Pure function of bases/ball/tactics, computed before any
+            # marking target is applied; no circular dependency.
+            line_ref = None
+            if not has_ball:
+                def_agents = [a for a in team.on_pitch() if a.group == "DEF"]
+                if def_agents:
+                    min_base_prog = min(self.progress(side, a.base[0]) for a in def_agents)
+                    deep_progs = []
+                    for a in def_agents:
+                        if self.progress(side, a.base[0]) > min_base_prog + 3.0:
+                            continue
+                        push_def = -3.5 + tac.mentality * 1.2
+                        if a.duty == "attack":
+                            push_def += 1.0
+                        tx_ref = a.base[0] + len_shift + line_shift + attack * push_def
+                        if a.instructions.get("hold_position"):
+                            tx_ref = a.base[0]
+                        if a.instructions.get("get_further_forward"):
+                            tx_ref += attack * 4.0
+                        deep_progs.append(self.progress(side, _clamp(tx_ref, 1.5, PITCH_L - 1.5)))
+                    if deep_progs:
+                        deep_progs.sort()
+                        _nn = len(deep_progs)
+                        line_ref = deep_progs[_nn // 2] if _nn % 2 else \
+                            (deep_progs[_nn // 2 - 1] + deep_progs[_nn // 2]) / 2
+
+            def _floored_mark(pt):
+                if line_ref is None:
+                    return pt
+                p = self.progress(side, pt[0])
+                if p >= line_ref - 6.0:
+                    return pt
+                p = line_ref - 6.0
+                return (p if side == "home" else PITCH_L - p, pt[1])
+
             for a in team.on_pitch():
                 a._pressing = id(a) in pressing_ids
                 if a.slot == "GK":
@@ -837,10 +874,10 @@ class SpatialMatch:
                     a.target = press_targets[id(a)]
                     continue
                 if id(a) in cb_marks and self.ball_state != "restart":
-                    a.target = cb_marks[id(a)]
+                    a.target = _floored_mark(cb_marks[id(a)])
                     continue
                 if id(a) in marks:
-                    a.target = marks[id(a)]
+                    a.target = _floored_mark(marks[id(a)])
                     continue
                 bx, by = a.base
                 group = a.group
@@ -1047,7 +1084,7 @@ class SpatialMatch:
         elif self.ball_state == "pass" and self.pass_info is not None:
             info = self.pass_info
             tx, ty = info["target"]
-            if info.get("receiver") is not None:
+            if info.get("receiver") is not None and info.get("kind") == "cross":
                 r = info["receiver"]
                 lead = math.hypot(tx - self.ball_pos[0], ty - self.ball_pos[1]) / info["speed"]
                 tx = _clamp(r.pos[0] + r.vel[0] * lead * 0.7, 0.5, PITCH_L - 0.5)
@@ -1150,10 +1187,21 @@ class SpatialMatch:
             speed = {"ground": 15.0, "through": 17.0, "long": 24.0, "cross": 19.0}.get(kind, 16.0)
             speed += dist * 0.05
         quality = self._pass_quality(passer, receiver, target, kind)
+        # E-PASS1 trajectory decoupling: snapshot the release origin and,
+        # for receiver-targeted non-cross passes, freeze the destination
+        # at release using the existing 0.7 lead coefficient applied to
+        # the receiver's release-time velocity. Crosses keep their live
+        # target update; clearances (receiver None) are already fixed.
+        release_origin = self.ball_pos
+        if receiver is not None and kind != "cross":
+            flight_est = dist / speed if speed > 0 else 0.0
+            target = (_clamp(target[0] + receiver.vel[0] * flight_est * 0.7, 0.5, PITCH_L - 0.5),
+                      _clamp(target[1] + receiver.vel[1] * flight_est * 0.7, 0.5, PITCH_W - 0.5))
         self.ball_state = "pass"
         self.owner = None
         self.pass_info = {"from": passer, "receiver": receiver, "target": target,
                           "speed": speed, "quality": quality, "kind": kind,
+                          "origin": release_origin,
                           "clearance": kind == "long"
                           and self.progress(passer.side, passer.pos[0]) < 25,
                           "attempted": set(), "t": 0.0}
@@ -1181,7 +1229,7 @@ class SpatialMatch:
         if not info:
             return
         passer = info["from"]
-        origin = (passer.pos[0], passer.pos[1])
+        origin = info.get("origin") or (passer.pos[0], passer.pos[1])
         for opp in self.teams[self.other(passer.side)].on_pitch():
             if id(opp) in info["attempted"]:
                 continue
@@ -1752,8 +1800,10 @@ class SpatialMatch:
                   f"🎯 {self.minute_label()}' PENALTY for {team.name}! {taker.name} steps up...")
 
     def _check_out_of_bounds(self) -> None:
-        self._close_loose_episode("restart")
         x, y = self.ball_pos
+        if 0.0 <= x <= PITCH_L and 0.0 <= y <= PITCH_W:
+            return  # ball still in play: loose episode stays open
+        self._close_loose_episode("restart")
         attacking_goal_side = self.last_touch_side
         if y < 0.0 or y > PITCH_W:
             spot = (_clamp(x, 1, PITCH_L - 1), 1.2 if y < 0 else PITCH_W - 1.2)
@@ -1947,8 +1997,7 @@ class SpatialMatch:
                        if a.group in ("FWD", "MID") and self.progress(side, a.pos[0]) > 82]
         if wide and prog > 62 and dist_goal < 38 \
                 and any(a is not carrier for a in box_targets):
-            cross_u = 2.0 + (carrier.eff("crossing") - 70) * 0.07 + tac.mentality * 0.4
-        cross_u *= tac.cross_freq
+            cross_u = (2.0 + (carrier.eff("crossing") - 70) * 0.07 + tac.mentality * 0.4) * tac.cross_freq
         # Dribble?
         space_ahead = self._space_ahead(carrier)
         dribble_u = 0.2 + (carrier.eff("dribbling") - 70) * 0.06 + space_ahead * 0.25 \

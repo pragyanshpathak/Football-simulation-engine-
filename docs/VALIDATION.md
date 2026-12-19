@@ -916,3 +916,29 @@ primarily a marking-assignment problem; duplicate coverage is
 load-bearing, and tightening marks redistributes rather than reduces
 chances. Remaining levers are possession volume/circulation and
 formation geometry (E-FORM), still untested.
+
+## E-FORM1 back-three width experiment (rejected)
+
+Static geometry (from `POSITIONS` via `_base_metres`): back-3/5 CB
+lines span only 20.4m (3-5-2) / 22.0m (5-3-2) vs 53.5m for back-4s.
+Pilot shape sampling (25-min mirrors) showed defending CB width
+collapsing further to ~6–12m in play. Candidate (single change):
+wide CBs in 3-5-2 and 5-3-2 moved outward in `POSITIONS` to pitch
+x=17/63 (≈39m CB width; conversion verified: x·68/80 metres).
+
+Paired 90-minute results (12 matches per formation, test formation
+at home vs 4-3-3 away, identical seeds):
+
+| Formation | Shots against | Goals against | Shots for |
+|---|---:|---:|---:|
+| 3-5-2 control → widened | 35.7 → 1.1 | 3.83 → 0.08 | 10.5 → 4.5 (−57%) |
+| 5-3-2 control → widened | 41.0 → 3.8 | 4.83 → 0.42 | 4.7 → 3.6 (−23%) |
+
+**Verdict: reject.** Widening works on its own terms (defending CB
+width 36m+, shots-against −91%+) but sterilises matches: single-match
+trace showed the opponent completing 1,059 passes with **zero shots**
+in 96 minutes — wingers goalside-marked at 1.5–5m from wide CBs never
+receive cleanly, and the widened team's own attacks also fall beyond
+the −10% limit. Records: `validation/eform1_control_12.json` /
+`eform1_candidate_12.json`. POSITIONS reverted; engine byte-identical
+to `c530c7b`.

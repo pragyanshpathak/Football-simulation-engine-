@@ -1,5 +1,6 @@
 """Tests for the tick-based spatial match engine (Stage 1)."""
 
+import math
 import random
 import unittest
 
@@ -459,6 +460,47 @@ class LooseEpisodeTests(unittest.TestCase):
         self.assertEqual(match.loose_episodes[0]["outcome"], "restart")
         self.assertEqual(match.loose_episodes[0]["origin"], "clearance")
 
+    def test_midfield_loose_ticks_do_not_close_episode(self):
+        match = self._match()
+        match.ball_pos = (52.5, 34.0)
+        match._make_loose(3.0, 1.0, "home", origin="other")
+        for _ in range(10):
+            match.clock_sec += 0.1
+            match._check_out_of_bounds()
+        self.assertEqual(match.loose_episodes, [])
+        self.assertIsNotNone(match._loose_episode)
+        self.assertEqual(match.ball_state, "loose")
+
+    def test_delayed_recovery_records_truthful_outcome_and_duration(self):
+        match = self._match()
+        match.ball_pos = (60.0, 34.0)
+        match._make_loose(-2.0, 0.5, "away", origin="other")
+        for _ in range(5):  # ordinary loose ticks while the ball is unclaimed
+            match.clock_sec += 0.1
+            match._check_out_of_bounds()
+        agent = match.teams["home"].agents[5]
+        agent.pos = (60.0, 34.0)
+        agent.vel = (0.0, 0.0)
+        match.clock_sec += 0.1
+        match.rng = random.Random(1)  # deterministic control roll
+        match._check_loose_claim()
+        self.assertEqual(match.ball_state, "owned")
+        self.assertEqual(len(match.loose_episodes), 1)
+        ep = match.loose_episodes[0]
+        self.assertEqual(ep["outcome"], "recovered")
+        self.assertEqual(ep["recoverer_side"], "home")
+        self.assertAlmostEqual(ep["duration"], 0.6, places=1)
+
+    def test_goal_line_out_of_bounds_closes_as_restart(self):
+        match = self._match()
+        match.ball_pos = (-1.0, 34.0)
+        match._make_loose(-3.0, 0.0, "home", origin="clearance")
+        match._check_out_of_bounds()
+        self.assertEqual(len(match.loose_episodes), 1)
+        self.assertEqual(match.loose_episodes[0]["outcome"], "restart")
+        self.assertEqual(match.ball_state, "restart")
+        self.assertEqual(match.restart_kind, "corner")
+
 
 class OnTargetProbabilityTests(unittest.TestCase):
     """Analytic P(on-target) for the E-XG1 instrumentation."""
@@ -574,6 +616,331 @@ class ReceptionTelemetryTests(unittest.TestCase):
                     for x in m.reception_telemetry]
 
         self.assertEqual(run_once(), run_once())
+
+
+class DefensiveLineFloorTests(unittest.TestCase):
+    """E-LINE4: deep-side floor on CB/zonal mark targets.
+
+    Reference = median progress of deepest-subgroup zonal targets;
+    mark target progress is floored at ref - 6m (team-relative).
+    """
+
+    def _setup(self, def_side="home", attacker_prog=39.0, carrier_prog=60.0,
+               deactivate_second_cb=False, press_carrier=False):
+        home_players, away_players = squads()
+        match = SpatialMatch(home_players, away_players, "Arsenal", "Chelsea",
+                             rng=random.Random(1), duration_minutes=20)
+        atk_side = "away" if def_side == "home" else "home"
+
+        def abs_x(side, prog):
+            return prog if side == "home" else 105.0 - prog
+
+        # Lone marked attacker (ST) + a teammate carrier in possession.
+        st = next(a for a in match.teams[atk_side].agents if a.slot == "ST")
+        st.pos = (abs_x(def_side, attacker_prog), 34.0)
+        st.vel = (0.0, 0.0)
+        carrier = match.teams[atk_side].agents[5]
+        carrier.pos = (abs_x(def_side, carrier_prog), 20.0)
+        carrier.vel = (0.0, 0.0)
+        for a in match.teams[atk_side].agents:
+            a.active = a is st or a is carrier
+        # Far-side winger for the zonal-mark case.
+        lw = next(a for a in match.teams[atk_side].agents if a.slot == "LW")
+        lw.pos = (abs_x(def_side, attacker_prog), 55.0 if def_side == "home" else 13.0)
+        lw.vel = (0.0, 0.0)
+        lw.active = True
+        # Press bait: defending FWD nearest the carrier soaks up press slots.
+        bait = next(a for a in match.teams[def_side].agents if a.slot == "ST")
+        bait.pos = (carrier.pos[0] + (1.0 if def_side == "home" else -1.0), 21.0)
+        bait.vel = (0.0, 0.0)
+        if deactivate_second_cb:
+            cbs = [a for a in match.teams[def_side].agents if a.slot == "CB"]
+            cbs[1].active = False
+        match.owner = carrier
+        match.ball_state = "owned"
+        match.possession_side = atk_side
+        match.ball_pos = carrier.pos
+        return match, def_side, st, lw, bait
+
+    def _cb(self, match, side):
+        return next(a for a in match.teams[side].agents if a.slot == "CB")
+
+    def test_normal_marking_unchanged_home_defending(self):
+        match, side, _st, _lw, _bait = self._setup("home", attacker_prog=39.0)
+        match._update_targets()
+        prog = match.progress(side, self._cb(match, side).target[0])
+        self.assertAlmostEqual(prog, 0.82 * 39.0, places=1)
+
+    def test_deep_mark_floored_home_defending(self):
+        match, side, _st, _lw, _bait = self._setup("home", attacker_prog=9.0)
+        match._update_targets()
+        prog = match.progress(side, self._cb(match, side).target[0])
+        self.assertGreater(prog, 14.5)
+        self.assertLess(prog, 17.5)  # ref ~21.9, floor ~15.9
+
+    def test_deep_mark_floored_away_defending(self):
+        match, side, _st, _lw, _bait = self._setup("away", attacker_prog=9.0)
+        match._update_targets()
+        prog = match.progress(side, self._cb(match, side).target[0])
+        self.assertGreater(prog, 14.5)
+        self.assertLess(prog, 17.5)
+
+    def test_normal_marking_unchanged_away_defending(self):
+        match, side, _st, _lw, _bait = self._setup("away", attacker_prog=39.0)
+        match._update_targets()
+        prog = match.progress(side, self._cb(match, side).target[0])
+        self.assertAlmostEqual(prog, 0.82 * 39.0, places=1)
+
+    def test_zonal_mark_floored(self):
+        match, side, _st, _lw, _bait = self._setup(
+            "home", attacker_prog=9.0, deactivate_second_cb=True)
+        match._update_targets()
+        rb = next(a for a in match.teams[side].agents if a.slot == "RB")
+        prog = match.progress(side, rb.target[0])
+        self.assertGreater(prog, 14.5)
+        self.assertLess(prog, 17.5)
+
+    def test_press_target_not_floored(self):
+        match, side, _st, _lw, bait = self._setup(
+            "home", attacker_prog=9.0, carrier_prog=10.0)
+        match._update_targets()
+        # Bait is first presser: target is the carrier point (prog 10),
+        # below the floor, and must remain unchanged.
+        self.assertAlmostEqual(match.progress(side, bait.target[0]), 10.0, places=1)
+
+    def test_gk_target_not_floored(self):
+        match, side, _st, _lw, _bait = self._setup("home", attacker_prog=9.0)
+        match._update_targets()
+        gk = match.teams[side].gk()
+        self.assertLess(match.progress(side, gk.target[0]), 12.0)
+
+    def test_missing_defenders_safe(self):
+        match, side, _st, _lw, _bait = self._setup("home", attacker_prog=9.0)
+        for a in match.teams[side].agents:
+            if a.group == "DEF":
+                a.active = False
+        match._update_targets()  # must not raise
+        match._update_targets()
+
+
+class PassTrajectorySnapshotTests(unittest.TestCase):
+    """E-PASS1: release-time origin + fixed lead destination for
+    receiver-targeted non-cross passes; crosses unchanged."""
+
+    def _setup(self, atk_side="home", receiver_vel=(3.0, 0.0)):
+        home_players, away_players = squads()
+        match = SpatialMatch(home_players, away_players, "Arsenal", "Chelsea",
+                             rng=random.Random(1), duration_minutes=20)
+        def_side = "away" if atk_side == "home" else "home"
+
+        def abs_x(prog):
+            return prog if atk_side == "home" else 105.0 - prog
+
+        carrier = match.teams[atk_side].agents[5]
+        carrier.pos = (abs_x(70.0), 20.0)
+        carrier.vel = (0.0, 0.0)
+        receiver = next(a for a in match.teams[atk_side].agents if a.slot == "ST")
+        receiver.pos = (abs_x(82.0), 30.0)
+        receiver.vel = receiver_vel
+        gk = match.teams[def_side].agents[0]
+        gk.pos = (abs_x(103.0), 34.0)
+        gk.vel = (0.0, 0.0)
+        last_def = match.teams[def_side].agents[1]
+        last_def.pos = (abs_x(88.0), 34.0)
+        last_def.vel = (0.0, 0.0)
+        for a in match.teams[atk_side].agents:
+            a.active = a is carrier or a is receiver
+        for a in match.teams[def_side].agents:
+            a.active = a is gk or a is last_def
+        match.owner = carrier
+        match.ball_state = "owned"
+        match.possession_side = atk_side
+        match.ball_pos = carrier.pos
+        return match, carrier, receiver, last_def
+
+    def test_release_origin_stored(self):
+        match, carrier, receiver, _ld = self._setup()
+        match._make_pass(carrier, receiver, kind="ground")
+        self.assertEqual(match.pass_info["origin"], (70.0, 20.0))
+
+    def test_fixed_destination_with_release_lead(self):
+        match, carrier, receiver, _ld = self._setup()
+        dist = math.hypot(receiver.pos[0] - carrier.pos[0], receiver.pos[1] - carrier.pos[1])
+        speed = 15.0 + dist * 0.05
+        lead = 3.0 * (dist / speed) * 0.7
+        match._make_pass(carrier, receiver, kind="ground")
+        self.assertAlmostEqual(match.pass_info["target"][0], 82.0 + lead, places=6)
+        self.assertAlmostEqual(match.pass_info["target"][1], 30.0, places=6)
+
+    def test_receiver_movement_after_release_does_not_rewrite_destination(self):
+        match, carrier, receiver, _ld = self._setup()
+        match._make_pass(carrier, receiver, kind="ground")
+        fixed = match.pass_info["target"]
+        receiver.pos = (95.0, 30.0)
+        receiver.vel = (5.0, 0.0)
+        for _ in range(5):
+            match._update_ball(0.1, False)
+        self.assertEqual(match.pass_info["target"], fixed)
+
+    def test_through_offset_preserved_with_zero_velocity(self):
+        match, carrier, receiver, _ld = self._setup(receiver_vel=(0.0, 0.0))
+        target = (receiver.pos[0] + 4.0, receiver.pos[1])
+        match._make_pass(carrier, receiver, target=target, kind="through")
+        self.assertEqual(match.pass_info["target"], target)
+
+    def test_long_offset_preserved_with_zero_velocity(self):
+        match, carrier, receiver, _ld = self._setup(receiver_vel=(0.0, 0.0))
+        target = (receiver.pos[0] + 3.0, receiver.pos[1])
+        match._make_pass(carrier, receiver, target=target, kind="long")
+        self.assertEqual(match.pass_info["target"], target)
+
+    def test_away_direction_fixed_destination(self):
+        match, carrier, receiver, _ld = self._setup("away", receiver_vel=(-3.0, 0.0))
+        dist = math.hypot(receiver.pos[0] - carrier.pos[0], receiver.pos[1] - carrier.pos[1])
+        speed = 15.0 + dist * 0.05
+        lead = -3.0 * (dist / speed) * 0.7
+        match._make_pass(carrier, receiver, kind="ground")
+        self.assertAlmostEqual(match.pass_info["target"][0], 23.0 + lead, places=6)
+
+    def test_cross_target_still_live_led(self):
+        match, carrier, receiver, _ld = self._setup(receiver_vel=(4.0, 0.0))
+        match._make_pass(carrier, receiver, kind="cross")
+        before = match.pass_info["target"]
+        receiver.pos = (95.0, 30.0)
+        for _ in range(3):
+            match._update_ball(0.1, False)
+        self.assertNotEqual(match.pass_info["target"], before)
+
+    def test_clearance_target_immutable_and_origin_stored(self):
+        match, carrier, receiver, _ld = self._setup()
+        match._make_pass(carrier, None, target=(100.0, 20.0), kind="long")
+        self.assertEqual(match.pass_info["target"], (100.0, 20.0))
+        self.assertEqual(match.pass_info["origin"], (70.0, 20.0))
+
+    def test_interception_uses_release_origin(self):
+        match, carrier, receiver, _ld = self._setup(receiver_vel=(0.0, 0.0))
+        receiver.pos = (90.0, 30.0)
+        interceptor = match.teams["away"].agents[5]
+        interceptor.pos = (80.0, 25.0)
+        interceptor.vel = (0.0, 0.0)
+        interceptor.active = True
+        match._make_pass(carrier, receiver, kind="ground")
+        carrier.pos = (70.0, 50.0)  # live passer position moves away
+        match.ball_pos = (80.0, 25.0)
+        match._ball_prev = (79.0, 24.8)
+        match._check_interception()
+        self.assertTrue(id(interceptor) in match.pass_info["attempted"]
+                        or match.owner is interceptor)
+
+    def test_reception_completes_to_moving_receiver(self):
+        match, carrier, receiver, _ld = self._setup()
+        match._make_pass(carrier, receiver, kind="ground")
+        for _ in range(60):
+            match.step()
+            if match.ball_state == "owned" and match.owner is receiver:
+                break
+        self.assertIs(match.owner, receiver)
+
+
+class CrossSentinelTests(unittest.TestCase):
+    """E-CROSS1: unavailable-cross sentinel must stay -10 regardless of
+    cross_freq; eligible positive cross keeps its scaling."""
+
+    def _depressed_setup(self, side="home", cross_freq=0.6):
+        home_players, away_players = squads()
+        match = SpatialMatch(home_players, away_players, "Arsenal", "Chelsea",
+                             rng=random.Random(1), duration_minutes=20)
+        atk = "home" if side == "home" else "away"
+        dfn = "away" if side == "home" else "home"
+
+        def P(prog, y):
+            return (prog, y) if atk == "home" else (105.0 - prog, y)
+
+        carrier = match.teams[atk].agents[5]
+        carrier.pos = P(80.0, 34.0)
+        carrier.vel = (0.0, 0.0)
+        carrier.attrs["dribbling"] = 40.0
+        carrier.attrs["passing"] = 40.0
+        carrier.consec_dribbles = 3
+        receiver = next(a for a in match.teams[atk].agents if a.slot == "ST")
+        receiver.pos = P(88.0, 34.0)
+        receiver.vel = (0.0, 0.0)
+        gk = match.teams[dfn].agents[0]
+        gk.pos = P(103.0, 34.0)
+        gk.vel = (0.0, 0.0)
+        blockers = []
+        for i, prog in enumerate((82.0, 85.0, 87.0, 88.5)):
+            b = match.teams[dfn].agents[1 + i]
+            b.pos = P(prog, 34.0)
+            b.vel = (0.0, 0.0)
+            blockers.append(b)
+        for a in match.teams[atk].agents:
+            a.active = a is carrier or a is receiver
+        for a in match.teams[dfn].agents:
+            a.active = a is gk or a in blockers
+        match.teams[atk].tactics.cross_freq = cross_freq
+        match._set_owned(carrier)
+        carrier.decide_in = 0.05
+        carrier.consec_dribbles = 3
+        return match, carrier
+
+    def _cross_executed(self, match):
+        return (match.ball_state == "pass" and match.pass_info is not None
+                and match.pass_info.get("kind") == "cross")
+
+    def test_unavailable_cross_never_wins_narrow_home(self):
+        match, _c = self._depressed_setup("home", cross_freq=0.6)
+        match._carrier_decisions(0.1, False)
+        self.assertFalse(self._cross_executed(match))
+
+    def test_unavailable_cross_never_wins_narrow_away(self):
+        match, _c = self._depressed_setup("away", cross_freq=0.6)
+        match._carrier_decisions(0.1, False)
+        self.assertFalse(self._cross_executed(match))
+
+    def test_unavailable_cross_never_wins_high_cross_freq(self):
+        match, _c = self._depressed_setup("home", cross_freq=2.0)
+        match._carrier_decisions(0.1, False)
+        self.assertFalse(self._cross_executed(match))
+
+    def _eligible_cross_setup(self, cross_freq):
+        home_players, away_players = squads()
+        match = SpatialMatch(home_players, away_players, "Arsenal", "Chelsea",
+                             rng=random.Random(1), duration_minutes=20)
+        carrier = match.teams["home"].agents[5]
+        carrier.pos = (88.0, 54.0)
+        carrier.vel = (0.0, 0.0)
+        carrier.attrs["crossing"] = 70.0
+        receiver = next(a for a in match.teams["home"].agents if a.slot == "ST")
+        receiver.pos = (95.0, 34.0)
+        receiver.vel = (0.0, 0.0)
+        gk = match.teams["away"].agents[0]
+        gk.pos = (103.0, 34.0)
+        gk.vel = (0.0, 0.0)
+        cb = match.teams["away"].agents[1]
+        cb.pos = (97.0, 50.0)
+        cb.vel = (0.0, 0.0)
+        for a in match.teams["home"].agents:
+            a.active = a is carrier or a is receiver
+        for a in match.teams["away"].agents:
+            a.active = a is gk or a is cb
+        match.teams["home"].tactics.cross_freq = cross_freq
+        match.teams["home"].tactics.mentality = 0.0
+        match._set_owned(carrier)
+        carrier.decide_in = 0.05
+        return match, carrier
+
+    def test_eligible_cross_keeps_positive_scaling(self):
+        match, _c = self._eligible_cross_setup(cross_freq=2.0)
+        match._carrier_decisions(0.1, False)
+        self.assertTrue(self._cross_executed(match))
+
+    def test_no_rng_consumption_difference_on_unavailable_path(self):
+        m1, _c1 = self._depressed_setup("home", cross_freq=0.6)
+        m2, _c2 = self._depressed_setup("home", cross_freq=1.0)
+        m1._carrier_decisions(0.1, False)
+        m2._carrier_decisions(0.1, False)
+        self.assertEqual(m1.rng.getstate(), m2.rng.getstate())
 
 
 if __name__ == "__main__":

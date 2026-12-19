@@ -1,0 +1,111 @@
+{
+  "0": {
+    "spec": {
+      "idx": 0,
+      "seed": 1000,
+      "home": "Ipswich",
+      "away": "Brentford",
+      "home_form": "3-4-3",
+      "away_form": "4-4-2",
+      "home_tac": "Narrow",
+      "away_tac": "Narrow"
+    },
+    "identical_except_seconds": false,
+    "old": {
+      "goals_h": 5,
+      "goals_a": 0,
+      "shots_h": 25,
+      "shots_a": 4,
+      "onT_h": 11,
+      "onT_a": 2,
+      "passes_h": 872,
+      "passes_a": 1587,
+      "passes_comp_h": 604,
+      "passes_comp_a": 1297,
+      "corners": 2
+    },
+    "new": {
+      "goals_h": 2,
+      "goals_a": 1,
+      "shots_h": 9,
+      "shots_a": 3,
+      "onT_h": 4,
+      "onT_a": 2,
+      "passes_h": 874,
+      "passes_a": 1581,
+      "passes_comp_h": 630,
+      "passes_comp_a": 1301,
+      "corners": 3
+    },
+    "old_sources": {
+      "rebound": 14,
+      "cross": 13,
+      "set_piece": 1,
+      "carry": 1
+    },
+    "new_sources": {
+      "ground": 10,
+      "rebound": 1,
+      "set_piece": 1
+    },
+    "old_xg_post_total": 3.372,
+    "new_xg_post_total": 1.28
+  },
+  "10": {
+    "spec": {
+      "idx": 10,
+      "seed": 1010,
+      "home": "Arsenal",
+      "away": "Everton",
+      "home_form": "4-3-3 Holding",
+      "away_form": "3-4-3",
+      "home_tac": "Direct",
+      "away_tac": "Wide"
+    },
+    "identical_except_seconds": true,
+    "old": {
+      "goals_h": 3,
+      "goals_a": 1,
+      "shots_h": 31,
+      "shots_a": 17,
+      "onT_h": 15,
+      "onT_a": 7,
+      "passes_h": 1187,
+      "passes_a": 598,
+      "passes_comp_h": 1018,
+      "passes_comp_a": 442,
+      "corners": 5
+    },
+    "new": {
+      "goals_h": 3,
+      "goals_a": 1,
+      "shots_h": 31,
+      "shots_a": 17,
+      "onT_h": 15,
+      "onT_a": 7,
+      "passes_h": 1187,
+      "passes_a": 598,
+      "passes_comp_h": 1018,
+      "passes_comp_a": 442,
+      "corners": 5
+    },
+    "old_sources": {
+      "ground": 28,
+      "rebound": 7,
+      "cross": 7,
+      "carry": 3,
+      "set_piece": 2,
+      "through": 1
+    },
+    "new_sources": {
+      "ground": 28,
+      "rebound": 7,
+      "cross": 7,
+      "carry": 3,
+      "set_piece": 2,
+      "through": 1
+    },
+    "old_xg_post_total": 5.984,
+    "new_xg_post_total": 5.984
+  }
+}

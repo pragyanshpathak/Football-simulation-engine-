@@ -1,0 +1,83 @@
+{
+  "matches": 20,
+  "goals_per_match": {
+    "mean": 3.75,
+    "median": 4.0,
+    "p10": 0,
+    "p90": 8,
+    "p99": 8,
+    "max": 9
+  },
+  "goal_buckets": {
+    "4-5": 7,
+    "0-1": 6,
+    "2-3": 2,
+    "8-9": 3,
+    "6-7": 2
+  },
+  "extreme_10plus_freq": 0.0,
+  "extreme_examples": [],
+  "shots_per_match": {
+    "mean": 35.05,
+    "median": 33.5,
+    "p10": 3,
+    "p90": 70,
+    "p99": 86,
+    "max": 89
+  },
+  "on_target_pct": 47.4,
+  "conversion_pct_of_shots": 10.7,
+  "xg_per_match": {
+    "mean": 6.37,
+    "median": 6.165000000000001,
+    "p10": 0.38,
+    "p90": 13.399999999999999,
+    "p99": 13.860000000000001,
+    "max": 15.95
+  },
+  "possession_home_mean": 52.8,
+  "pass_completion_pct": 78.7,
+  "fouls_per_match": {
+    "mean": 11.65,
+    "median": 12.0,
+    "p10": 5,
+    "p90": 17,
+    "p99": 19,
+    "max": 21
+  },
+  "yellows_per_match": {
+    "mean": 2.65,
+    "median": 2.5,
+    "p10": 1,
+    "p90": 4,
+    "p99": 6,
+    "max": 6
+  },
+  "reds_per_match": {
+    "mean": 0.25,
+    "median": 0.0,
+    "p10": 0,
+    "p90": 1,
+    "p99": 1,
+    "max": 2
+  },
+  "corners_per_match": {
+    "mean": 4,
+    "median": 2.0,
+    "p10": 0,
+    "p90": 8,
+    "p99": 10,
+    "max": 17
+  },
+  "saves_per_match": {
+    "mean": 12.85,
+    "median": 10.0,
+    "p10": 1,
+    "p90": 28,
+    "p99": 30,
+    "max": 33
+  },
+  "home_win_pct": 35.0,
+  "draw_pct": 25.0,
+  "avg_seconds_per_match": 37.3
+}

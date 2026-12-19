@@ -245,7 +245,11 @@ E-SOURCE shot-telemetry instrumentation committed separately (behaviour-neutral;
    through balls; validate with checkpointed ≥300-match runs
    (target ≈26 shots, ≈35% on target, ≈2–3 goals per even match)
    *without* caps. Then re-run `validate_engine.py all 600` +
-   attrs/tactics phases. Also quantify formation-level creation
+   attrs/tactics phases. E-FORM1 (widened back-3/5 CBs to ~39m) was
+   then paired-tested and **rejected**: shots-against collapsed
+   (35.7→1.1/match for 3-5-2) but own shots-for fell 57% and matches
+   sterilised (one 0-shot opponent in 96 minutes) — wide CBs
+   goalside-mark wingers out of the game entirely. Also quantify formation-level creation
    variance (one 4-2-3-1 seed produced zero shots in 25 min —
    uninvestigated). E-SOURCE telemetry
    (instrumentation only, behaviour-neutral, 20/20 identical outcomes)
