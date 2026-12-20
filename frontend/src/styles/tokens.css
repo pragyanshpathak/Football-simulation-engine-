@@ -1,0 +1,26 @@
+:root {
+  /* Midnight Ink + Pitch Green */
+  --bg: #0a0f1c;
+  --bg-deep: #070b14;
+  --panel: #101828;
+  --panel-raised: #1b2740;
+  --panel-hover: #223354;
+  --border: #22304d;
+  --border-soft: #182540;
+  --accent: #2fd06c;
+  --accent-strong: #27b95e;
+  --accent-dim: rgba(47, 208, 108, 0.14);
+  --amber: #f5b544;
+  --red: #f87171;
+  --text: #e8eef7;
+  --muted: #8da2c0;
+  --faint: #5f7699;
+  --pos-gk: #f5b544;
+  --pos-def: #6ea8fe;
+  --pos-mid: #2fd6c8;
+  --pos-fwd: #f27fb0;
+  --radius: 12px;
+  --radius-sm: 8px;
+  --font-ui: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --shadow-panel: 0 10px 30px rgba(2, 6, 17, 0.45);
+}
