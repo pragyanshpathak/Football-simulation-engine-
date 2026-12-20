@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FIFA-69 — Live 2D Match Viewer</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body { font-family: system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+         background: radial-gradient(1200px 700px at 50% -10%, #12303c 0%, #07141b 55%, #040c11 100%);
+         color: #e8f4f6; min-height: 100vh; }
+  #wrap { max-width: 1420px; margin: 0 auto; padding: 14px 18px 22px; }
+  header.topbar { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+  .brand { font-size: 15px; font-weight: 800; letter-spacing: .14em; color: #2dd4bf; }
+  .brand small { display: block; font-weight: 600; letter-spacing: .02em; color: #7fa8b5; font-size: 12px; margin-top: 2px; }
+  #setup { display: flex; align-items: end; gap: 8px; flex-wrap: wrap; background: #0c1e27; border: 1px solid #1b3a47; border-radius: 12px; padding: 10px 12px; }
+  #setup label { display: flex; flex-direction: column; gap: 3px; font-size: 11px; font-weight: 700; letter-spacing: .08em; color: #7fa8b5; }
+  select { background: #102a36; color: #e8f4f6; border: 1px solid #235263; border-radius: 8px; padding: 7px 8px; font-size: 14px; min-width: 150px; }
+  button { background: #164e63; color: #e6f4f6; border: 1px solid #2dd4bf; border-radius: 8px; padding: 8px 16px; font-size: 14px; font-weight: 700; cursor: pointer; }
+  button:hover { filter: brightness(1.15); }
+  button:disabled { opacity: .35; cursor: default; filter: none; }
+  button.primary { background: #15803d; border-color: #4ade80; }
+  button.gold { background: #854d0e; border-color: #facc15; }
+  button.speed.active { background: #0e7490; box-shadow: 0 0 0 2px #2dd4bf inset; }
+  #layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 14px; margin-top: 14px; align-items: start; }
+  @media (max-width: 980px) { #layout { grid-template-columns: 1fr; } }
+  #scorebug { background: linear-gradient(180deg, #10313e, #0a212c); border: 1px solid #2dd4bf; border-radius: 12px; padding: 10px 16px; transition: box-shadow .3s; }
+  #scorebug.goal-flash { box-shadow: 0 0 0 3px #facc15, 0 0 30px #facc15; }
+  #sb-main { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  #sb-title { font-size: 24px; font-weight: 800; letter-spacing: .01em; }
+  #sb-clock { font-size: 22px; font-weight: 800; color: #facc15; background: #1a1a08; border: 1px solid #854d0e; border-radius: 8px; padding: 2px 12px; min-width: 84px; text-align: center; }
+  #sb-sub { font-size: 13px; color: #a9cdd8; margin-top: 5px; display: flex; gap: 16px; flex-wrap: wrap; }
+  #sb-sub b { color: #e8f4f6; }
+  #momentum { display: flex; height: 10px; border-radius: 5px; overflow: hidden; margin-top: 9px; background: #c026d3; }
+  #mom-fill { background: #22c55e; height: 100%; transition: width .2s linear; }
+  #pitch-holder { margin-top: 12px; position: relative; }
+  svg#pitch { width: 100%; height: auto; display: block; border-radius: 14px; box-shadow: 0 18px 50px rgba(0,0,0,.55); }
+  .pitch-line { stroke: rgba(255,255,255,.82); stroke-width: .32; fill: none; }
+  .player-num { font-size: 1.55px; font-weight: 800; text-anchor: middle; pointer-events: none; font-family: system-ui, sans-serif; }
+  #state-badge { position: absolute; left: 50%; top: 46%; transform: translate(-50%, -50%);
+                 background: rgba(4,18,25,.88); border: 1px solid #2dd4bf; border-radius: 12px;
+                 padding: 14px 28px; font-size: 26px; font-weight: 800; letter-spacing: .06em; text-align: center;
+                 display: none; pointer-events: none; max-width: 86%; }
+  #state-badge small { display: block; font-size: 15px; font-weight: 600; color: #a9cdd8; margin-top: 4px; letter-spacing: 0; }
+  #controls { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; align-items: center; }
+  #controls .sep { width: 1px; height: 26px; background: #235263; }
+  #controls .hint { margin-left: auto; font-size: 12px; color: #6d97a6; }
+  .panel { background: #0c1e27; border: 1px solid #1b3a47; border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; }
+  .panel h3 { margin: 0 0 9px; font-size: 12px; letter-spacing: .12em; color: #2dd4bf; }
+  table.stats { width: 100%; border-collapse: collapse; font-size: 14px; }
+  table.stats td, table.stats th { padding: 4px 2px; text-align: center; }
+  table.stats td.lbl { text-align: left; color: #8fb4c1; font-size: 12.5px; }
+  table.stats td.num { font-weight: 700; width: 52px; }
+  table.stats th { font-size: 13px; }
+  #possbar { display: flex; height: 12px; border-radius: 6px; overflow: hidden; margin-top: 8px; background: #334155; }
+  #poss-home { background: #22c55e; transition: width .3s linear; height: 100%; }
+  #poss-away { background: #c026d3; transition: width .3s linear; height: 100%; }
+  #feed { height: 300px; overflow-y: auto; font-size: 13.5px; line-height: 1.5; padding-right: 4px; }
+  #feed div { padding: 2px 0; border-bottom: 1px solid rgba(255,255,255,.04); }
+  #feed .goal { color: #4ade80; font-weight: 800; }
+  #feed .save { color: #facc15; }
+  #feed .miss { color: #f0a35e; }
+  #feed .yellow_card { color: #fbbf24; }
+  #feed .red_card { color: #ef4444; font-weight: 700; }
+  #feed .halftime, #feed .fulltime { color: #7dd3fc; font-weight: 700; }
+  #feed .corner { color: #a5b4fc; }
+  #scorers { font-size: 13.5px; line-height: 1.55; color: #cbe9f2; }
+  #scorers .none { color: #6d97a6; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <header class="topbar">
+    <div class="brand">FIFA-69<small>2D live viewer — every position comes from the spatial engine, interpolated only between snapshots</small></div>
+    <div id="setup">
+      <label>HOME LEAGUE <select id="homeLeague"></select></label>
+      <label>HOME TEAM <select id="homeTeam"></select></label>
+      <label>FORMATION <select id="homeForm"></select></label>
+      <label>AWAY LEAGUE <select id="awayLeague"></select></label>
+      <label>AWAY TEAM <select id="awayTeam"></select></label>
+      <label>FORMATION <select id="awayForm"></select></label>
+      <button id="startBtn" class="primary">▶ START MATCH</button>
+    </div>
+  </header>
+
+  <div id="layout">
+    <div>
+      <div id="scorebug">
+        <div id="sb-main"><div id="sb-title">Select teams and press START MATCH</div><div id="sb-clock">--'</div></div>
+        <div id="momentum"><div id="mom-fill" style="width:50%"></div></div>
+        <div id="sb-sub"><span id="poss-label"></span><span id="state-label"></span></div>
+      </div>
+
+      <div id="pitch-holder">
+        <svg id="pitch" viewBox="-8 -8 121 84" role="img" aria-label="Live football pitch">
+          <defs>
+            <linearGradient id="grass" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#177a45"/><stop offset="0.5" stop-color="#128040"/><stop offset="1" stop-color="#0d6e37"/>
+            </linearGradient>
+            <pattern id="stripes" width="10.5" height="68" patternUnits="userSpaceOnUse">
+              <rect width="5.25" height="68" fill="rgba(255,255,255,0.045)"/>
+              <rect x="5.25" width="5.25" height="68" fill="rgba(0,0,0,0.05)"/>
+            </pattern>
+          </defs>
+          <rect x="-8" y="-8" width="121" height="84" fill="#0a2e1c"/>
+          <rect x="0" y="0" width="105" height="68" fill="url(#grass)"/>
+          <rect x="0" y="0" width="105" height="68" fill="url(#stripes)"/>
+          <!-- boundary + halfway -->
+          <rect x="0" y="0" width="105" height="68" class="pitch-line"/>
+          <line x1="52.5" y1="0" x2="52.5" y2="68" class="pitch-line"/>
+          <circle cx="52.5" cy="34" r="9.15" class="pitch-line"/>
+          <circle cx="52.5" cy="34" r="0.45" fill="rgba(255,255,255,.85)"/>
+          <!-- left goal boxes (home defensive goal) -->
+          <rect x="0" y="13.84" width="16.5" height="40.32" class="pitch-line"/>
+          <rect x="0" y="24.84" width="5.5" height="18.32" class="pitch-line"/>
+          <circle cx="11" cy="34" r="0.45" fill="rgba(255,255,255,.85)"/>
+          <path d="M 16.5 26.69 A 9.15 9.15 0 0 1 16.5 41.31" class="pitch-line"/>
+          <!-- right boxes -->
+          <rect x="88.5" y="13.84" width="16.5" height="40.32" class="pitch-line"/>
+          <rect x="99.5" y="24.84" width="5.5" height="18.32" class="pitch-line"/>
+          <circle cx="94" cy="34" r="0.45" fill="rgba(255,255,255,.85)"/>
+          <path d="M 88.5 41.31 A 9.15 9.15 0 0 1 88.5 26.69" class="pitch-line"/>
+          <!-- corner arcs -->
+          <path d="M 1.6 0 A 1.6 1.6 0 0 1 0 1.6" class="pitch-line"/>
+          <path d="M 103.4 0 A 1.6 1.6 0 0 0 105 1.6" class="pitch-line"/>
+          <path d="M 1.6 68 A 1.6 1.6 0 0 0 0 66.4" class="pitch-line"/>
+          <path d="M 103.4 68 A 1.6 1.6 0 0 1 105 66.4" class="pitch-line"/>
+          <!-- goals (7.32m wide, 2m deep) -->
+          <rect x="-2" y="30.34" width="2" height="7.32" fill="rgba(255,255,255,.25)" stroke="#fff" stroke-width=".3"/>
+          <rect x="105" y="30.34" width="2" height="7.32" fill="rgba(255,255,255,.25)" stroke="#fff" stroke-width=".3"/>
+          <g id="players"></g>
+          <g id="ballwrap">
+            <ellipse id="ballshadow" rx="0.85" ry="0.38" fill="rgba(0,0,0,.4)"/>
+            <circle id="ball" r="0.62" fill="#f8fafc" stroke="#111827" stroke-width="0.22"/>
+          </g>
+        </svg>
+        <div id="state-badge"></div>
+      </div>
+
+      <div id="controls">
+        <button id="pauseBtn">⏸ Pause</button>
+        <button id="restartBtn">↺ Restart</button>
+        <div class="sep"></div>
+        <button class="speed" data-speed="1">1×</button>
+        <button class="speed" data-speed="2">2×</button>
+        <button class="speed" data-speed="4">4×</button>
+        <div class="sep"></div>
+        <span class="hint">1× = real time (90-min match ≈ 90 min) · 2×/4× to speed up · hover a player for their name</span>
+      </div>
+    </div>
+
+    <div>
+      <div class="panel">
+        <h3>MATCH STATISTICS</h3>
+        <table class="stats">
+          <tr><th id="st-home-name">HOME</th><th></th><th id="st-away-name">AWAY</th></tr>
+          <tr><td class="num" id="st-shots-h">0</td><td class="lbl">Shots</td><td class="num" id="st-shots-a">0</td></tr>
+          <tr><td class="num" id="st-target-h">0</td><td class="lbl">On target</td><td class="num" id="st-target-a">0</td></tr>
+          <tr><td class="num" id="st-xg-h">0.00</td><td class="lbl">xG</td><td class="num" id="st-xg-a">0.00</td></tr>
+          <tr><td class="num" id="st-pass-h">–</td><td class="lbl">Pass completion</td><td class="num" id="st-pass-a">–</td></tr>
+          <tr><td class="num" id="st-corners-h">0</td><td class="lbl">Corners</td><td class="num" id="st-corners-a">0</td></tr>
+          <tr><td class="num" id="st-fouls-h">0</td><td class="lbl">Fouls</td><td class="num" id="st-fouls-a">0</td></tr>
+          <tr><td class="num" id="st-saves-h">0</td><td class="lbl">Saves</td><td class="num" id="st-saves-a">0</td></tr>
+          <tr><td class="num" id="st-cards-h">0</td><td class="lbl">Cards (Y/R)</td><td class="num" id="st-cards-a">0</td></tr>
+        </table>
+        <div id="possbar"><div id="poss-home" style="width:50%"></div><div id="poss-away" style="width:50%"></div></div>
+        <div style="display:flex;justify-content:space-between;font-size:12px;color:#8fb4c1;margin-top:4px">
+          <span id="poss-home-label">Possession</span><span id="poss-away-label"></span>
+        </div>
+      </div>
+      <div class="panel">
+        <h3>GOALSCORERS</h3>
+        <div id="scorers"><span class="none">No goals yet</span></div>
+      </div>
+      <div class="panel">
+        <h3>LIVE EVENT FEED</h3>
+        <div id="feed"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const playersG = document.getElementById('players');
+const ballEl = document.getElementById('ball');
+const ballShadow = document.getElementById('ballshadow');
+const feedEl = document.getElementById('feed');
+const badgeEl = document.getElementById('state-badge');
+let dots = [];            // {g, c(ring), t, title}
+let prev = null, curr = null, tPrev = 0, tCurr = 0;
+let renderedFeed = 0, lastScore = null, speed = 1, pausedFlag = false, matchState = 'idle';
+let homeColor = '#22c55e', awayColor = '#dd2566';
+
+const CLUB_COLORS = {
+  'Arsenal': '#e2231a', 'Chelsea': '#1f5fd6', 'Liverpool': '#c8102e',
+  'Man City': '#6cabdd', 'Man Utd': '#da291c', 'Spurs': '#dbe4f0',
+  'Newcastle Utd': '#3a3a3a', "Nott'm Forest": '#c8102e', 'Aston Villa': '#670e36',
+  'Brighton': '#0057b8', 'West Ham': '#7a263a', 'Everton': '#003399',
+  'Leicester City': '#003090', 'Leeds United': '#f2f2f2', 'Fulham': '#111111',
+  'Crystal Palace': '#1b458f', 'Brentford': '#c8102e', 'Wolves': '#f2a900',
+  'Sunderland': '#c8102e', 'Ipswich': '#3a62a8', 'Coventry City': '#5eb1e6',
+  'Hull City': '#f78f1e', 'AFC Bournemouth': '#b50e12'
+};
+const PALETTE = ['#22c55e', '#3b82f6', '#f59e0b', '#a855f7', '#ec4899', '#06b6d4', '#ef4444', '#84cc16', '#f97316', '#6366f1'];
+function colorFor(name, fallbackIdx) {
+  if (CLUB_COLORS[name]) return CLUB_COLORS[name];
+  let h = 0; for (const ch of (name || '')) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return PALETTE[h % PALETTE.length];
+}
+function textColorFor(bg) {
+  const light = { 'D2E4F0':1 };
+  return (bg === '#dbe4f0' || bg === '#f2f2f2' || bg === '#6cabdd' || bg === '#f2a900' || bg === '#5eb1e6') ? '#0b1520' : '#ffffff';
+}
+
+function ensureDots(players) {
+  const NS = 'http://www.w3.org/2000/svg';
+  while (dots.length < players.length) {
+    const g = document.createElementNS(NS, 'g');
+    const shadow = document.createElementNS(NS, 'ellipse');
+    shadow.setAttribute('rx', '1.15'); shadow.setAttribute('ry', '0.5');
+    shadow.setAttribute('fill', 'rgba(0,0,0,.35)');
+    const c = document.createElementNS(NS, 'circle');
+    c.setAttribute('r', '1.12'); c.setAttribute('stroke', 'rgba(255,255,255,.9)'); c.setAttribute('stroke-width', '0.22');
+    const ring = document.createElementNS(NS, 'circle');
+    ring.setAttribute('r', '1.65'); ring.setAttribute('fill', 'none');
+    ring.setAttribute('stroke', '#facc15'); ring.setAttribute('stroke-width', '0.3'); ring.setAttribute('opacity', '0');
+    const t = document.createElementNS(NS, 'text');
+    t.setAttribute('class', 'player-num'); t.setAttribute('dy', '0.55');
+    const title = document.createElementNS(NS, 'title');
+    g.appendChild(shadow); g.appendChild(ring); g.appendChild(c); g.appendChild(t); g.appendChild(title);
+    playersG.appendChild(g);
+    dots.push({g, shadow, c, ring, t, title});
+  }
+}
+
+function render(now) {
+  if (curr) {
+    let a = 1;
+    if (prev && tCurr > tPrev) a = Math.min(1, Math.max(0, (now - tPrev) / (tCurr - tPrev)));
+    const players = curr.players || [];
+    ensureDots(players);
+    const ownerKey = curr.owner ? curr.owner.side + ':' + curr.owner.idx : null;
+    for (let i = 0; i < players.length; i++) {
+      const p = players[i];
+      const q = (prev && prev.players && prev.players[i]) ? prev.players[i] : p;
+      const x = q.x + (p.x - q.x) * a, y = q.y + (p.y - q.y) * a;
+      const d = dots[i];
+      const home = p.side === 'home';
+      let fill = p.is_gk ? '#f59e0b' : (home ? homeColor : awayColor);
+      d.c.setAttribute('cx', x); d.c.setAttribute('cy', y); d.c.setAttribute('fill', fill);
+      d.shadow.setAttribute('cx', x); d.shadow.setAttribute('cy', y + 0.95);
+      d.ring.setAttribute('cx', x); d.ring.setAttribute('cy', y);
+      const isOwner = ownerKey === (p.side + ':' + (i % 11));
+      d.ring.setAttribute('opacity', isOwner ? '1' : '0');
+      d.t.setAttribute('x', x); d.t.setAttribute('y', y);
+      d.t.setAttribute('fill', p.is_gk ? '#231303' : textColorFor(fill));
+      if (d.t.textContent !== String(p.number)) d.t.textContent = String(p.number);
+      const label = p.name + (p.slot ? ' (' + p.slot + ')' : '');
+      if (d.title.textContent !== label) d.title.textContent = label;
+      d.g.setAttribute('opacity', p.active ? '1' : '0.25');
+    }
+    const b = curr.ball, qb = (prev && prev.ball) ? prev.ball : b;
+    const bx = qb.x + (b.x - qb.x) * a, by = qb.y + (b.y - qb.y) * a;
+    ballEl.setAttribute('cx', bx); ballEl.setAttribute('cy', by);
+    ballShadow.setAttribute('cx', bx); ballShadow.setAttribute('cy', by + 0.55);
+  }
+  requestAnimationFrame(render);
+}
+requestAnimationFrame(render);
+
+function setText(id, v) { const el = document.getElementById(id); if (el && el.textContent !== String(v)) el.textContent = v; }
+
+function applyState(s) {
+  if (!s || s.error) { if (s && s.error) setText('state-label', '⚠ ' + s.error); return; }
+  matchState = s.state || 'idle';
+  speed = s.speed || 1; pausedFlag = !!s.paused;
+  if (s.home && s.away) {
+    homeColor = colorFor(s.home, 0); awayColor = colorFor(s.away, 1);
+    if (homeColor === awayColor) awayColor = '#dd2566';
+    setText('sb-title', s.home + '  ' + s.home_goals + ' – ' + s.away_goals + '  ' + s.away);
+    setText('sb-clock', (s.clock || '0') + "'");
+    setText('st-home-name', s.home); setText('st-away-name', s.away);
+    const h = s.stats.home, a = s.stats.away;
+    setText('st-shots-h', h.shots); setText('st-shots-a', a.shots);
+    setText('st-target-h', h.on_target); setText('st-target-a', a.on_target);
+    setText('st-xg-h', Number(h.xg).toFixed(2)); setText('st-xg-a', Number(a.xg).toFixed(2));
+    setText('st-pass-h', h.passes_att ? h.pass_pct + '% (' + h.passes_comp + '/' + h.passes_att + ')' : '–');
+    setText('st-pass-a', a.passes_att ? a.pass_pct + '% (' + a.passes_comp + '/' + a.passes_att + ')' : '–');
+    setText('st-corners-h', h.corners); setText('st-corners-a', a.corners);
+    setText('st-fouls-h', h.fouls); setText('st-fouls-a', a.fouls);
+    setText('st-saves-h', h.saves); setText('st-saves-a', a.saves);
+    setText('st-cards-h', h.yellows + '/' + h.reds); setText('st-cards-a', a.yellows + '/' + a.reds);
+    document.getElementById('poss-home').style.width = s.possession.home + '%';
+    document.getElementById('poss-away').style.width = s.possession.away + '%';
+    setText('poss-home-label', s.home + ' ' + s.possession.home + '%');
+    setText('poss-away-label', s.possession.away + '% ' + s.away);
+    setText('poss-label', 'Possession ' + s.possession.home + '% – ' + s.possession.away + '%');
+    document.getElementById('mom-fill').style.width = (((s.momentum + 1) / 2) * 100) + '%';
+    const scoreKey = s.home_goals + '-' + s.away_goals;
+    if (lastScore !== null && scoreKey !== lastScore) {
+      const sb = document.getElementById('scorebug');
+      sb.classList.add('goal-flash'); setTimeout(() => sb.classList.remove('goal-flash'), 1500);
+    }
+    lastScore = scoreKey;
+    const sc = document.getElementById('scorers');
+    if (s.scorers && s.scorers.length) sc.innerHTML = s.scorers.map(x => '⚽ ' + x).join('<br>');
+    else sc.innerHTML = '<span class="none">No goals yet</span>';
+  }
+  // state badge
+  if (matchState === 'half_time') { badgeEl.style.display = 'block'; badgeEl.innerHTML = "HALF-TIME<small>" + s.home + ' ' + s.home_goals + ' – ' + s.away_goals + ' ' + s.away + "</small>"; }
+  else if (matchState === 'fulltime') { badgeEl.style.display = 'block'; badgeEl.innerHTML = "FULL-TIME<small>" + s.home + ' ' + s.home_goals + ' – ' + s.away_goals + ' ' + s.away + "</small>"; }
+  else if (matchState === 'paused') { badgeEl.style.display = 'block'; badgeEl.innerHTML = "PAUSED<small>Press Resume to continue</small>"; }
+  else badgeEl.style.display = 'none';
+  setText('state-label', matchState === 'playing' ? '● LIVE' : matchState.toUpperCase().replace('_', ' '));
+  document.getElementById('pauseBtn').textContent = pausedFlag ? '▶ Resume' : '⏸ Pause';
+  document.getElementById('restartBtn').disabled = (matchState === 'idle');
+  document.querySelectorAll('button.speed').forEach(b => b.classList.toggle('active', Number(b.dataset.speed) === speed));
+  // feed (engine events only, in order, never fabricated)
+  if (s.feed) {
+    let appended = false;
+    for (const item of s.feed) {
+      if (item.seq > renderedFeed) {
+        const div = document.createElement('div');
+        div.className = item.kind || '';
+        div.textContent = item.text;
+        feedEl.appendChild(div);
+        renderedFeed = item.seq; appended = true;
+      }
+    }
+    if (appended) {
+      while (feedEl.children.length > 300) feedEl.removeChild(feedEl.firstChild);
+      feedEl.scrollTop = feedEl.scrollHeight;
+    }
+  }
+}
+
+async function poll() {
+  try {
+    const resp = await fetch('/state', {cache: 'no-store'});
+    if (resp.ok) {
+      const s = await resp.json();
+      prev = curr; tPrev = tCurr;
+      curr = s; tCurr = performance.now();
+      applyState(s);
+    }
+  } catch (e) { /* server momentarily busy — keep last frame */ }
+}
+setInterval(poll, 100);
+
+async function post(action, body) {
+  try {
+    const resp = await fetch('/' + action, {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(body || {})});
+    const s = await resp.json().catch(() => null);
+    if (s && s.state !== undefined) { prev = curr; tPrev = tCurr; curr = s; tCurr = performance.now(); applyState(s); }
+  } catch (e) { /* ignore */ }
+  setTimeout(poll, 60);
+}
+
+function fillSelect(el, values, preferred) {
+  el.innerHTML = '';
+  for (const v of values) {
+    const o = document.createElement('option'); o.value = v; o.textContent = v; el.appendChild(o);
+  }
+  if (preferred && values.includes(preferred)) el.value = preferred;
+}
+async function loadTeams() {
+  try {
+    const resp = await fetch('/teams', {cache: 'no-store'});
+    const data = await resp.json();
+    const leagues = data.leagues;
+    fillSelect(document.getElementById('homeLeague'), leagues, 'Premier League');
+    fillSelect(document.getElementById('awayLeague'), leagues, 'Premier League');
+    fillSelect(document.getElementById('homeForm'), data.formations, '4-3-3');
+    fillSelect(document.getElementById('awayForm'), data.formations, '4-3-3');
+    const fillTeams = (leagueEl, teamEl, preferred) => {
+      fillSelect(teamEl, data.teams[leagueEl.value] || [], preferred);
+    };
+    const sync = () => {
+      fillTeams(document.getElementById('homeLeague'), document.getElementById('homeTeam'), 'Arsenal');
+      fillTeams(document.getElementById('awayLeague'), document.getElementById('awayTeam'), 'Chelsea');
+    };
+    document.getElementById('homeLeague').onchange = sync;
+    document.getElementById('awayLeague').onchange = sync;
+    sync();
+  } catch (e) { /* setup unavailable; controls still allow server defaults via Start */ }
+}
+loadTeams();
+
+document.getElementById('startBtn').onclick = () => {
+  renderedFeed = 0; feedEl.innerHTML = ''; lastScore = null;
+  post('start', {
+    home: document.getElementById('homeTeam').value,
+    away: document.getElementById('awayTeam').value,
+    home_league: document.getElementById('homeLeague').value,
+    away_league: document.getElementById('awayLeague').value,
+    home_formation: document.getElementById('homeForm').value,
+    away_formation: document.getElementById('awayForm').value
+  });
+};
+document.getElementById('pauseBtn').onclick = () => post('pause');
+document.getElementById('restartBtn').onclick = () => { renderedFeed = 0; feedEl.innerHTML = ''; lastScore = null; post('restart'); };
+document.querySelectorAll('button.speed').forEach(b => {
+  b.onclick = () => post('speed', {speed: Number(b.dataset.speed)});
+});
+poll();
+</script>
+</body>
+</html>
